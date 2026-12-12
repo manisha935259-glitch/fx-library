@@ -5,6 +5,7 @@ import {TestStill} from './TestStill';
 import {FXPreview} from './FXPreview';
 import {OverlayPixelAudit} from './OverlayPixelAudit';
 import {countVariants} from './fx';
+import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from './fx/overlays/auditConfig';
 
 export const Root: React.FC = () => {
   return (
@@ -29,7 +30,7 @@ export const Root: React.FC = () => {
       <Composition
         id="OverlayPixelAudit"
         component={OverlayPixelAudit}
-        durationInFrames={countVariants('overlays')}
+        durationInFrames={countVariants('overlays') * OVERLAY_VISIBILITY_AUDIT_CONFIG.progressFrames.length}
         fps={30}
         width={1280}
         height={720}
