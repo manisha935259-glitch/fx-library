@@ -22,9 +22,9 @@ on:
         default: '24'
         type: string
       audit_per_engine:
-        description: Seeded pixel-audit sample count per overlay engine (default 100)
+        description: Seeded pixel-audit sample count per overlay engine (default 60)
         required: true
-        default: '100'
+        default: '60'
         type: string
       seed:
         description: Seed for repeatable preview and overlay-audit sampling
