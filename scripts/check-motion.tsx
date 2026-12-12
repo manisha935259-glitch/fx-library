@@ -1,5 +1,5 @@
-// scripts/check-motion.ts — Browserless dead-motion check for 300 seeded variants per transition and mask engine.
-// Uses renderToStaticMarkup at 10%, 25%, 50%, 75%, and 90%; exits nonzero above 2% dead per engine.
+// scripts/check-motion.tsx — Browserless motion/visibility check for seeded transition, mask and overlay variants.
+// Uses renderToStaticMarkup; overlays must animate between 25/50/75 and remain visible without obscuring the scene.
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {buildVariant, countEngineVariants, createRng, listEngines} from '../src/fx';
@@ -56,21 +56,47 @@ function sampleVariant(engine: Engine, rng: () => number): Variant {
   return buildVariant(engine, index);
 }
 
-function checkEngine(engine: Engine): {dead: number; examples: string[]} {
+function overlaySafetyProblem(markup: string): 'overlay missing/invisible' | 'fully covers scene' | null {
+  const hasOverlay = markup.includes('data-fx-overlay-root=');
+  if (!hasOverlay) {
+    return 'overlay missing/invisible';
+  }
+  const shapesAttribute = /data-fx-overlay-shape-count="(\d+)"/.exec(markup);
+  if (!shapesAttribute?.[1] || Number(shapesAttribute[1]) < 1) {
+    return 'overlay missing/invisible';
+  }
+  const opacityAttribute = /data-fx-overlay-opacity="([0-9.]+)"/.exec(markup);
+  const opacity = opacityAttribute?.[1] === undefined ? Number.NaN : Number(opacityAttribute[1]);
+  if (!Number.isFinite(opacity) || opacity <= 0) {
+    return 'overlay missing/invisible';
+  }
+  const coversAttribute = /data-fx-overlay-covers-base="([^"]+)"/.exec(markup);
+  if (coversAttribute?.[1] === 'true' || opacity >= 0.95) {
+    return 'fully covers scene';
+  }
+  return null;
+}
+
+function checkEngine(engine: Engine, category: Category): {dead: number; examples: string[]} {
   const rng = createRng(`motion-check:${engine.id}`);
+  const framesToCheck = category === 'overlays' ? [25, 50, 75] : CHECK_FRAMES;
   let dead = 0;
   const examples: string[] = [];
   for (let sample = 0; sample < SAMPLE_COUNT; sample++) {
     const variant = sampleVariant(engine, rng);
-    const frames = CHECK_FRAMES.map((frame) => renderMarkup(engine, variant, frame));
-    const middleThreeSame = frames[1] === frames[2] && frames[2] === frames[3];
-    const endpointsSame = frames[0] === frames[4];
-    if (middleThreeSame || endpointsSame) {
+    const frames = framesToCheck.map((frame) => renderMarkup(engine, variant, frame));
+    const middleThreeSame = frames[0] === frames[1] && frames[1] === frames[2];
+    const endpointsSame = category !== 'overlays' && frames[0] === frames[4];
+    const overlayProblem = category === 'overlays'
+      ? frames.map(overlaySafetyProblem).find((problem) => problem !== null) ?? null
+      : null;
+    if (middleThreeSame || endpointsSame || overlayProblem !== null) {
       dead++;
       if (examples.length < 5) {
         const reasons = [
           middleThreeSame ? '25/50/75 identical' : '',
           endpointsSame ? '10/90 identical' : '',
+          overlayProblem ?? '',
         ].filter(Boolean).join('; ');
         examples.push(`${variant.id} (${reasons})`);
       }
@@ -85,7 +111,7 @@ function runCategory(category: Category): {engines: number; dead: number; failur
   const failures: string[] = [];
   console.log(`\n${category.toUpperCase()} — ${engines.length} engines; ${SAMPLE_COUNT} variants per engine`);
   for (const engine of engines) {
-    const result = checkEngine(engine);
+    const result = checkEngine(engine, category);
     totalDead += result.dead;
     const percent = (result.dead / SAMPLE_COUNT) * 100;
     const status = percent > DEAD_LIMIT * 100 ? 'FAIL' : 'PASS';
@@ -103,10 +129,11 @@ function runCategory(category: Category): {engines: number; dead: number; failur
 
 const transitions = runCategory('transitions');
 const masks = runCategory('masks');
-const totalEngines = transitions.engines + masks.engines;
-const totalDead = transitions.dead + masks.dead;
+const overlays = runCategory('overlays');
+const totalEngines = transitions.engines + masks.engines + overlays.engines;
+const totalDead = transitions.dead + masks.dead + overlays.dead;
 console.log(`\nALL CHECKED ENGINES DEAD total: ${totalDead} / ${totalEngines * SAMPLE_COUNT} sampled variants`);
-const failures = [...transitions.failures, ...masks.failures];
+const failures = [...transitions.failures, ...masks.failures, ...overlays.failures];
 if (failures.length > 0) {
   console.error(`Dead-motion threshold exceeded (>2% per engine): ${failures.join(', ')}`);
   process.exitCode = 1;

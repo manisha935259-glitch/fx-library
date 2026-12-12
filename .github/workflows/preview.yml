@@ -46,7 +46,7 @@ jobs:
       - name: TypeScript check
         run: npm run build
 
-      - name: Check transition and mask motion
+      - name: Check FX motion and overlay visibility
         run: npm run check:motion
 
       - name: Render contact sheet

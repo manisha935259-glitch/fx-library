@@ -10,6 +10,7 @@ import {wipeEngine} from './transitions/wipe';
 import {wipeCircleEngine} from './transitions/wipeCircle';
 import {specialTransitionEngines} from './transitions/special';
 import {maskEngines} from './masks';
+import {overlayEngines} from './overlays';
 
 registerEngine(fadeEngine);
 registerEngine(slideEngine);
@@ -24,8 +25,11 @@ for (const engine of specialTransitionEngines) {
 for (const engine of maskEngines) {
   registerEngine(engine);
 }
+for (const engine of overlayEngines) {
+  registerEngine(engine);
+}
 
-export const FX_LIBRARY_VERSION = '0.3.1-part3.1';
+export const FX_LIBRARY_VERSION = '0.4.0-part4';
 
 export {CATEGORIES} from './core/types';
 export type {Category, Engine, EngineRenderProps, ParamDef, ParamValue, Params, Variant} from './core/types';
@@ -68,3 +72,5 @@ export {specialTransitionEngines, SPECIAL_TRANSITION_ENGINE_COUNT} from './trans
 export type {SpecialTransitionParams} from './transitions/special';
 export {maskEngines, MASK_ENGINE_COUNT} from './masks';
 export type {MaskParams} from './masks';
+export {overlayEngines, OVERLAY_ENGINE_COUNT} from './overlays';
+export type {OverlayParams} from './overlays';
