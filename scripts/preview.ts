@@ -1,10 +1,11 @@
 // scripts/preview.ts — Render seeded FX previews at 25%, 50%, and 75%, then build a labelled contact sheet.
 // Usage: npm run preview -- --category transitions --count 24 --seed 1
 import {createHash} from 'node:crypto';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import * as os from 'node:os';
 import {bundle} from '@remotion/bundler';
-import {openBrowser, renderFrames, renderStill, selectComposition} from '@remotion/renderer';
+import {openBrowser, renderFrames, selectComposition} from '@remotion/renderer';
 import {PNG} from 'pngjs';
 import {buildVariant, CATEGORIES, countEngineVariants, countVariants, createRng, listEngines, listVariants} from '../src/fx';
 import type {Category, Variant} from '../src/fx';
@@ -12,6 +13,7 @@ import type {Category, Variant} from '../src/fx';
 const DEFAULT_CATEGORY: Category = 'transitions';
 const DEFAULT_COUNT = 24;
 const DEFAULT_SEED = '1';
+const DEFAULT_AUDIT_PER_ENGINE = 60;
 const STANDARD_COLUMNS = 4;
 const STANDARD_TILE_WIDTH = 420;
 const STANDARD_THUMB_WIDTH = 128;
@@ -25,7 +27,7 @@ const OVERLAY_TILE_HEIGHT = 174;
 const GAP = 12;
 const PADDING = 16;
 const PIXEL_AUDIT_SCALE = 0.375; // 1280×720 scaled to 480×270 for audit renders.
-const AUDIT_CONCURRENCY = 4;
+const RENDER_CONCURRENCY = Math.min(os.cpus().length, 4);
 const MAX_AUDIT_PER_ENGINE = 250;
 const ESTIMATED_SECONDS_PER_FRAME_PER_WORKER = 0.8;
 const INVISIBLE_PIXEL_DIFF = 0.0035;
@@ -68,7 +70,7 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   if (!Number.isInteger(count) || count < 1) {
     throw new Error(`Count must be a positive whole number, got: ${rawCount}`);
   }
-  const rawAuditPerEngine = values.get('audit-per-engine') ?? '100';
+  const rawAuditPerEngine = values.get('audit-per-engine') ?? String(DEFAULT_AUDIT_PER_ENGINE);
   const auditPerEngine = Number(rawAuditPerEngine);
   const maxAuditPerEngine = Math.min(MAX_AUDIT_PER_ENGINE, ...listEngines('overlays').map(countEngineVariants));
   if (!Number.isInteger(auditPerEngine) || auditPerEngine < 1 || auditPerEngine > maxAuditPerEngine) {
@@ -238,8 +240,6 @@ async function runOverlayPixelAudit(
   perEngine: number,
 ): Promise<{rows: PixelAuditRow[]; markdown: string; failedEngines: string[]}> {
   const variants = collectOverlayAuditVariants(seed, perEngine);
-  const auditDir = resolve('out/preview/pixel-audit');
-  await mkdir(auditDir, {recursive: true});
   const first = variants[0]?.variant;
   if (!first) {
     throw new Error('No overlay variants available for pixel audit.');
@@ -253,20 +253,29 @@ async function runOverlayPixelAudit(
     puppeteerInstance: browser,
     logLevel: 'error',
   });
-  const baseOutput = resolve(auditDir, 'plain-scene.png');
-  await renderStill({
+  let baseImage: Buffer | undefined;
+  await renderFrames({
     serveUrl,
     composition: baseComposition,
     inputProps: baseInputProps,
     puppeteerInstance: browser,
-    output: baseOutput,
-    frame: 50,
+    outputDir: null,
+    frames: [50],
     imageFormat: 'png',
     scale: PIXEL_AUDIT_SCALE,
-    overwrite: true,
+    concurrency: RENDER_CONCURRENCY,
     logLevel: 'error',
+    onFrameBuffer: (buffer, frame) => {
+      if (frame !== 50) throw new Error(`Unexpected plain-scene baseline frame ${frame}.`);
+      baseImage = buffer;
+    },
+    onFrameUpdate: () => undefined,
+    onStart: () => undefined,
   });
-  const baseImage = await readFile(baseOutput);
+  if (!baseImage) {
+    throw new Error('Pixel audit did not render its plain-scene baseline.');
+  }
+  const baseReference = baseImage;
   const auditComposition = await selectComposition({
     serveUrl,
     id: 'OverlayPixelAudit',
@@ -281,9 +290,9 @@ async function runOverlayPixelAudit(
 
   const rows: PixelAuditRow[] = [];
   const variantsByFrame = new Map(variants.map((sample) => [sample.frame, sample.variant]));
-  const estimatedSeconds = Math.ceil(variants.length * ESTIMATED_SECONDS_PER_FRAME_PER_WORKER / AUDIT_CONCURRENCY + 30);
+  const estimatedSeconds = Math.ceil(variants.length * ESTIMATED_SECONDS_PER_FRAME_PER_WORKER / RENDER_CONCURRENCY + 30);
   console.log(`Pixel audit sample: ${perEngine} per engine × ${listEngines('overlays').length} engines = ${variants.length} stills, seed="${seed}", size=480×270.`);
-  console.log(`Estimated pixel-audit time: about ${Math.ceil(estimatedSeconds / 60)} minutes (estimate assumes ${ESTIMATED_SECONDS_PER_FRAME_PER_WORKER}s/frame/worker at ${AUDIT_CONCURRENCY}-way concurrency, plus 30s setup; actual runtime depends on the runner).`);
+  console.log(`Estimated pixel-audit time: about ${Math.ceil(estimatedSeconds / 60)} minutes (estimate assumes ${ESTIMATED_SECONDS_PER_FRAME_PER_WORKER}s/frame/worker, ${RENDER_CONCURRENCY}-way concurrency from ${os.cpus().length} detected cores, plus 30s setup; actual runtime depends on the runner).`);
   console.log('Rendering the seeded sample in one Remotion pass with a shared browser instance; the plain-scene baseline is rendered once.');
   await renderFrames({
     serveUrl,
@@ -294,12 +303,12 @@ async function runOverlayPixelAudit(
     frames: variants.map((sample) => sample.frame),
     imageFormat: 'png',
     scale: PIXEL_AUDIT_SCALE,
-    concurrency: AUDIT_CONCURRENCY,
+    concurrency: RENDER_CONCURRENCY,
     logLevel: 'error',
     onFrameBuffer: (buffer, frame) => {
       const variant = variantsByFrame.get(frame);
       if (!variant) throw new Error(`Missing sampled overlay variant for audit frame ${frame}.`);
-      const {meanDiff, changedCoverage} = measurePixelDifference(buffer, baseImage);
+      const {meanDiff, changedCoverage} = measurePixelDifference(buffer, baseReference);
       const status: PixelStatus = meanDiff < INVISIBLE_PIXEL_DIFF
         ? 'INVISIBLE'
         : changedCoverage > TOO_STRONG_COVERAGE
@@ -377,24 +386,37 @@ async function main(): Promise<void> {
       }
 
       const thumbnails: Thumbnail[] = [];
+      const outputByFrame = new Map<number, string>();
       for (const point of PROGRESS_POINTS) {
-        const output = resolve(
-          tileDir,
-          `${String(variantIndex + 1).padStart(3, '0')}-${variant.id}-${point.label.replace('%', '')}.jpg`,
+        outputByFrame.set(
+          point.frame,
+          resolve(tileDir, `${String(variantIndex + 1).padStart(3, '0')}-${variant.id}-${point.label.replace('%', '')}.jpg`),
         );
-        await renderStill({
-          serveUrl,
-          composition,
-          inputProps,
-          puppeteerInstance: browser,
-          output,
-          frame: point.frame,
-          imageFormat: 'jpeg',
-          jpegQuality: 88,
-          overwrite: true,
-          logLevel: 'error',
-        });
-        const image = await readFile(output);
+      }
+      const stillBuffers = new Map<number, Buffer>();
+      await renderFrames({
+        serveUrl,
+        composition,
+        inputProps,
+        puppeteerInstance: browser,
+        outputDir: null,
+        frames: PROGRESS_POINTS.map((point) => point.frame),
+        imageFormat: 'jpeg',
+        jpegQuality: 88,
+        concurrency: RENDER_CONCURRENCY,
+        logLevel: 'error',
+        onFrameBuffer: (buffer, frame) => {
+          if (!outputByFrame.has(frame)) throw new Error(`Unexpected contact-sheet frame ${frame}.`);
+          stillBuffers.set(frame, buffer);
+        },
+        onFrameUpdate: () => undefined,
+        onStart: () => undefined,
+      });
+      for (const point of PROGRESS_POINTS) {
+        const image = stillBuffers.get(point.frame);
+        const output = outputByFrame.get(point.frame);
+        if (!image || !output) throw new Error(`Missing rendered contact-sheet still at frame ${point.frame}.`);
+        await writeFile(output, image);
         const hash = sha256(image);
         stillHashes.add(hash);
         thumbnails.push({label: point.label, base64: image.toString('base64'), hash});
@@ -407,6 +429,9 @@ async function main(): Promise<void> {
         console.log(`Rendered ${variantIndex + 1}/${variants.length}: ${variant.id} at 25%, 50%, 75%`);
       }
     }
+    const sheetPath = resolve('out/contact-sheet.svg');
+    await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
+    console.log(`Contact sheet: ${sheetPath}`);
     if (category === 'overlays') {
       const audit = await runOverlayPixelAudit(serveUrl, browser, seed, auditPerEngine);
       pixelReport = audit.markdown;
@@ -423,9 +448,6 @@ async function main(): Promise<void> {
   console.log(`Unique images: ${uniqueStillCount} / ${renderedTiles.length * PROGRESS_POINTS.length} rendered stills.`);
   console.log(`Unique tiles: ${uniqueTileCount} / ${renderedTiles.length}; identical tiles: ${duplicateTileCount}.`);
 
-  const sheetPath = resolve('out/contact-sheet.svg');
-  await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
-  console.log(`Contact sheet: ${sheetPath}`);
   if (pixelReport) {
     const reportPath = resolve('out/overlay-pixel-audit.md');
     await writeFile(reportPath, pixelReport, 'utf8');
