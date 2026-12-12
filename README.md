@@ -4,8 +4,8 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 3.1 done** — 31 transition engines and 22 mask engines; browserless motion checks cover both categories.
-> Parts 4–7 add overlays, motion graphics, templates, and the catalog.
+> Status: **Part 4 done** — 31 transitions, 22 masks, and 30 translucent overlay engines with 72,000 overlay variants.
+> Parts 5–7 add motion graphics, templates, and the catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -13,7 +13,7 @@ canvas, React). No external image/video/audio files, no paid services.
 npm install
 npm run build      # strict TypeScript check (must pass with no errors)
 npm run count      # variant counts per category
-npm run check:motion # sample transition/mask motion without a browser
+npm run check:motion # sample transition/mask/overlay motion without a browser
 npm run still      # render 1 test still to out/test-still.png
 npm run dev        # open Remotion Studio in the browser
 ```
@@ -24,7 +24,7 @@ npm run dev        # open Remotion Studio in the browser
 src/fx/core/        types, seeded random, easing, registry, pick()   (Part 1)
 src/fx/transitions/ 31 transition engines + params                     (Part 2)
 src/fx/masks/       22 distinct CSS mask engines + params              (Part 3)
-src/fx/overlays/    overlay engines + params                          (Part 4)
+src/fx/overlays/    30 translucent CSS/SVG overlay engines + params   (Part 4)
 src/fx/motion/      counters, lower thirds, titles, arrows, timelines (Part 5)
 src/fx/templates/   full scene templates combining the above          (Part 6)
 src/fx/index.ts     exports everything
@@ -83,7 +83,7 @@ The manual GitHub Actions workflow **Preview FX variants** accepts a category, c
 npm run preview -- --category transitions --count 24 --seed 1
 ```
 
-The individual stills are generated under `out/preview/tiles/`; the finished contact sheet is `out/contact-sheet.svg`. `FXPreview` accepts a category and variant ID, uses two bright full-frame scenes with large A/B lettering and geometric shapes, and works for masks as well as transitions. The workflow already offers all five categories for later parts. `TestStill` is also a bright, non-blank shapes-and-title composition.
+The individual stills are generated under `out/preview/tiles/`; the finished contact sheet is `out/contact-sheet.svg`. `FXPreview` accepts a category and variant ID. Transitions and masks use the distinct A/B scenes; overlays render on a simple slate test scene so the transparent graphics are easy to inspect. The workflow already offers all five categories for later parts. `TestStill` is also a bright, non-blank shapes-and-title composition.
 
 ## Part 2 transition engines
 
@@ -104,6 +104,10 @@ Transition families include slide, push, zoom, spin, directional and circle wipe
 ## Part 3 masks
 
 The masks category contains **22 separate mask engines** and **88,000 indexed variants**. Each engine reveals Scene B over Scene A with a different shape or moving pattern (circle, ellipse, star, heart, diagonal, checkerboard, slats, wave, spiral, fan, and others). Every mask supports easing, direction, anchor, scale, and edge softness parameters. Scale values are kept near 1 so they change the look without skipping the middle of the reveal. `getMotionProgress()` blends and bounds easing so transitions and masks remain mostly at Scene A near 10%, reach Scene B by 90%, and move through the middle. Run `npm run check:motion` for a seeded browserless check of 300 variants per engine.
+
+## Part 4 overlays
+
+The overlays category contains **30 animated engines** and **72,000 indexed variants**. It includes bokeh, grain, scanlines, film gate, light leaks, lens flare, dust, sparkles, confetti, rays, halftone, grids, vignette, frame borders, prisms, waveforms, equalizers, ribbons, weather particles, glitch bars, rings, and a moving spotlight. Each engine varies opacity, palette, scale, speed, and direction; overlay opacity stays at or below 30% so the base picture remains visible. The seeded `FXPreview` renders overlays on its plain test scene at 25%, 50%, and 75%. `npm run check:motion` checks seeded overlay samples for changing frames and for visible, non-opaque overlay layers.
 
 ## Test still composition
 

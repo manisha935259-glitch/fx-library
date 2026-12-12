@@ -1,4 +1,4 @@
-// scripts/preview.ts — Render seeded transition previews at 25%, 50%, and 75%, then build a labelled contact sheet.
+// scripts/preview.ts — Render seeded FX previews at 25%, 50%, and 75%, then build a labelled contact sheet.
 // Usage: npm run preview -- --category transitions --count 24 --seed 1
 import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
