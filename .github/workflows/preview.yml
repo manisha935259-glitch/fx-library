@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       category:
-        description: FX category to preview (selected overlays/motion also receive sampled PNG pixel audits)
+        description: FX category to preview (overlays, motion, and camera receive sampled PNG pixel audits)
         required: true
         default: transitions
         type: choice
@@ -15,9 +15,10 @@ on:
           - masks
           - overlays
           - motion
+          - camera
           - templates
       mode:
-        description: Contact sheets or the full motion text-rendering suite
+        description: Contact sheets or the full motion/camera text-rendering suite
         required: true
         default: contact
         type: choice
@@ -98,5 +99,6 @@ jobs:
             out/contact-sheet*.svg
             out/overlays-pixel-audit.md
             out/motion-pixel-audit.md
+            out/camera-pixel-audit.md
             out/text-test/
           if-no-files-found: ignore

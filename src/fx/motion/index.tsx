@@ -121,16 +121,18 @@ function splitGraphemes(value: string): string[] {
   return clusters;
 }
 
-function fittedFontSize(text: string, width: number, requestedSize: number): number {
+function fittedFontSize(text: string, width: number, requestedSize: number, maxHeight = Number.POSITIVE_INFINITY, lineHeight = 1.12): number {
   const visibleLength = Math.max(1, Array.from(text).length);
   const lengthScale = visibleLength > 36 ? 0.72 : visibleLength > 22 ? 0.84 : 1;
-  return Math.max(18, Math.min(requestedSize * lengthScale, width * 0.085));
+  const averageGlyphEm = 0.62;
+  const heightFit = Math.sqrt(maxHeight * width / (visibleLength * averageGlyphEm * lineHeight));
+  return Math.max(18, Math.min(requestedSize * lengthScale, width * 0.085, heightFit));
 }
 
 function textNode(text: string, width: number, height: number, options: TextOptions = {}): React.ReactElement {
   const maxWidth = Math.max(80, Math.min(width - 40, options.width ?? width * 0.82));
   const maxHeight = height * 0.36;
-  const fontSize = fittedFontSize(text, maxWidth, options.fontSize ?? 54);
+  const fontSize = fittedFontSize(text, maxWidth, options.fontSize ?? 54, maxHeight, options.lineHeight ?? 1.12);
   const left = options.left === undefined ? undefined : clamp(options.left, 16, width - maxWidth - 16);
   const top = options.top === undefined ? undefined : clamp(options.top, 16, height - maxHeight - 16);
   const right = options.right === undefined ? undefined : clamp(options.right, 16, width - maxWidth - 16);
@@ -222,7 +224,7 @@ function renderVisual(mode: MotionMode, params: MotionParams, frame: number, dur
         return <span key={`${index}-${unit}`} style={{display: 'inline-block', opacity: 0.15 + unitProgress * 0.85, transform: `translateY(${(1 - unitProgress) * 24}px)`}}>{unit}</span>;
       });
       nodes.push(textNode(params.label, width, height, {left: width * 0.1, top: anchorY, width: width * 0.8, fontSize: 21 * size, color: accent, weight: 800}));
-      nodes.push(<div key="letters" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 40, 16, height - height * 0.36 - 16), width: width * 0.8, maxHeight: height * 0.36, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-wrap', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 60 * size), lineHeight: 1.12, fontWeight: 800, color: '#ffffff'}}>{animatedContent}</div>);
+      nodes.push(<div key="letters" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 40, 16, height - height * 0.36 - 16), width: width * 0.8, maxHeight: height * 0.36, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-wrap', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 60 * size, height * 0.36, 1.12), lineHeight: 1.12, fontWeight: 800, color: '#ffffff'}}>{animatedContent}</div>);
       break;
     }
     case 'arrow': {
@@ -328,7 +330,7 @@ function renderVisual(mode: MotionMode, params: MotionParams, frame: number, dur
         return <span key={`${index}-${word}`} style={{display: 'inline-block', opacity: 0.1 + wordProgress * 0.9, transform: `translateY(${(1 - wordProgress) * 22}px)`}}>{word}</span>;
       });
       nodes.push(textNode(params.label, width, height, {left: width * 0.1, top: anchorY, width: width * 0.8, fontSize: 20 * size, color: accent, weight: 800}));
-      nodes.push(<div key="words" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 43, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-line', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 58 * size), lineHeight: 1.1, fontWeight: 800, color: '#ffffff'}}>{wordNodes}</div>);
+      nodes.push(<div key="words" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 43, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-line', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 58 * size, height * 0.38, 1.1), lineHeight: 1.1, fontWeight: 800, color: '#ffffff'}}>{wordNodes}</div>);
       break;
     }
     case 'tickerTape': {
@@ -421,7 +423,7 @@ function renderVisual(mode: MotionMode, params: MotionParams, frame: number, dur
         visibleText = graphemes.slice(0, visibleCount).join('');
       }
       nodes.push(textNode(params.label, width, height, {left: width * 0.1, top: anchorY, width: width * 0.8, fontSize: 20 * size, color: accent, weight: 800}));
-      nodes.push(<div key="typed" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 42, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-line', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 55 * size), lineHeight: 1.12, fontWeight: 800, color: '#fff'}}>{visibleText}<span style={{display: 'inline-block', width: 5 * size, height: '1em', marginLeft: 5, background: accent, opacity: rawProgress % 0.35 < 0.2 ? 0 : 1, verticalAlign: 'text-bottom'}} /></div>);
+      nodes.push(<div key="typed" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 42, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-line', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 55 * size, height * 0.38, 1.12), lineHeight: 1.12, fontWeight: 800, color: '#fff'}}>{visibleText}<span style={{display: 'inline-block', width: 5 * size, height: '1em', marginLeft: 5, background: accent, opacity: rawProgress % 0.35 < 0.2 ? 0 : 1, verticalAlign: 'text-bottom'}} /></div>);
       break;
     }
     case 'metricDelta': {

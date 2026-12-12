@@ -2,7 +2,7 @@
 // Shows an engine's render output between two distinct, absolute full-frame A/B test scenes.
 import React from 'react';
 import {useCurrentFrame} from 'remotion';
-import {getEngine, getVariant, MOTION_FONT_STACK} from './fx';
+import {getEngine, getVariant, MOTION_FONT_STACK, CAMERA_FONT_STACK} from './fx';
 import type {Category, Params} from './fx';
 
 type FXPreviewProps = {category: Category; variantId: string; showOverlay?: boolean; paramsOverride?: Partial<Params>};
@@ -149,14 +149,14 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOv
       <TestScene letter="A" background="#e8590c" accent="#ffd43b" detail="#12b886" />
     </SceneLayer>
   );
-  if ((category === 'overlays' || category === 'motion') && !showOverlay) {
+  if ((category === 'overlays' || category === 'motion' || category === 'camera') && !showOverlay) {
     return <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>{overlayScene}</div>;
   }
-  const from = category === 'overlays' || category === 'motion' ? undefined : sceneA;
-  const children = category === 'overlays' || category === 'motion' ? overlayScene : sceneB;
+  const from = category === 'overlays' || category === 'motion' || category === 'camera' ? undefined : sceneA;
+  const children = category === 'overlays' || category === 'motion' || category === 'camera' ? overlayScene : sceneB;
 
   return (
-    <div style={{...FULL_FRAME, backgroundColor: '#111827', fontFamily: category === 'motion' ? MOTION_FONT_STACK : undefined}}>
+    <div style={{...FULL_FRAME, backgroundColor: '#111827', fontFamily: category === 'motion' ? MOTION_FONT_STACK : category === 'camera' ? CAMERA_FONT_STACK : undefined}}>
       {engine.render({
         params: {...variant.params, ...paramsOverride} as typeof variant.params,
         frame,

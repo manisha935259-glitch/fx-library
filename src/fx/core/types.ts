@@ -8,6 +8,7 @@ export const CATEGORIES = [
   'masks',
   'overlays',
   'motion',
+  'camera',
   'templates',
 ] as const;
 
