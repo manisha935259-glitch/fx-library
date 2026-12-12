@@ -21,10 +21,15 @@ const STANDARD_THUMB_WIDTH = 128;
 const STANDARD_THUMB_HEIGHT = 72;
 const STANDARD_TILE_HEIGHT = 126;
 const OVERLAY_COLUMNS = 2;
+const MOTION_COLUMNS = 2;
 const OVERLAY_TILE_WIDTH = 660;
+const MOTION_TILE_WIDTH = 660;
 const OVERLAY_THUMB_WIDTH = 204;
+const MOTION_THUMB_WIDTH = 204;
 const OVERLAY_THUMB_HEIGHT = 115;
+const MOTION_THUMB_HEIGHT = 115;
 const OVERLAY_TILE_HEIGHT = 204;
+const MOTION_TILE_HEIGHT = 204;
 const GAP = 12;
 const PADDING = 16;
 const PIXEL_AUDIT_SCALE = 0.375; // 1280×720 scaled to 480×270 for audit renders.
@@ -65,7 +70,7 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   }
   const rawAuditPerEngine = values.get('audit-per-engine') ?? String(DEFAULT_AUDIT_PER_ENGINE);
   const auditPerEngine = Number(rawAuditPerEngine);
-  const maxAuditPerEngine = Math.min(MAX_AUDIT_PER_ENGINE, ...listEngines('overlays').map(countEngineVariants));
+  const maxAuditPerEngine = Math.min(MAX_AUDIT_PER_ENGINE, ...listEngines(category === 'motion' ? 'motion' : 'overlays').map(countEngineVariants));
   if (!Number.isInteger(auditPerEngine) || auditPerEngine < 1 || auditPerEngine > maxAuditPerEngine) {
     throw new Error(`Audit per engine must be a whole number from 1 to ${maxAuditPerEngine}, got: ${rawAuditPerEngine}`);
   }
@@ -103,12 +108,12 @@ function escapeXml(value: string): string {
 }
 
 function makeContactSheet(tiles: RenderedTile[], seed: string, category: Category, visibleScores?: ReadonlyMap<string, string>): string {
-  const isOverlaySheet = category === 'overlays';
-  const columns = isOverlaySheet ? OVERLAY_COLUMNS : STANDARD_COLUMNS;
-  const tileWidth = isOverlaySheet ? OVERLAY_TILE_WIDTH : STANDARD_TILE_WIDTH;
-  const tileHeight = isOverlaySheet ? OVERLAY_TILE_HEIGHT : STANDARD_TILE_HEIGHT;
-  const thumbWidth = isOverlaySheet ? OVERLAY_THUMB_WIDTH : STANDARD_THUMB_WIDTH;
-  const thumbHeight = isOverlaySheet ? OVERLAY_THUMB_HEIGHT : STANDARD_THUMB_HEIGHT;
+  const isLargeSheet = category === 'overlays' || category === 'motion';
+  const columns = isLargeSheet ? (category === 'motion' ? MOTION_COLUMNS : OVERLAY_COLUMNS) : STANDARD_COLUMNS;
+  const tileWidth = isLargeSheet ? (category === 'motion' ? MOTION_TILE_WIDTH : OVERLAY_TILE_WIDTH) : STANDARD_TILE_WIDTH;
+  const tileHeight = isLargeSheet ? (category === 'motion' ? MOTION_TILE_HEIGHT : OVERLAY_TILE_HEIGHT) : STANDARD_TILE_HEIGHT;
+  const thumbWidth = isLargeSheet ? (category === 'motion' ? MOTION_THUMB_WIDTH : OVERLAY_THUMB_WIDTH) : STANDARD_THUMB_WIDTH;
+  const thumbHeight = isLargeSheet ? (category === 'motion' ? MOTION_THUMB_HEIGHT : OVERLAY_THUMB_HEIGHT) : STANDARD_THUMB_HEIGHT;
   const rows = Math.ceil(tiles.length / columns);
   const headerHeight = 38;
   const width = PADDING * 2 + columns * tileWidth + (columns - 1) * GAP;
@@ -119,17 +124,17 @@ function makeContactSheet(tiles: RenderedTile[], seed: string, category: Categor
     const x = PADDING + col * (tileWidth + GAP);
     const y = PADDING + headerHeight + row * (tileHeight + GAP);
     const thumbs = tile.thumbnails.map((thumbnail, thumbIndex) => {
-      const thumbX = isOverlaySheet ? 12 + thumbIndex * (thumbWidth + 12) : 12 + thumbIndex * (thumbWidth + 6);
-      const labelY = isOverlaySheet ? thumbHeight + 28 : 98;
-      const fontSize = isOverlaySheet ? 18 : 14;
+      const thumbX = isLargeSheet ? 12 + thumbIndex * (thumbWidth + 12) : 12 + thumbIndex * (thumbWidth + 6);
+      const labelY = isLargeSheet ? thumbHeight + 28 : 98;
+      const fontSize = isLargeSheet ? 18 : 14;
       return `
         <image x="${thumbX}" y="8" width="${thumbWidth}" height="${thumbHeight}" preserveAspectRatio="xMidYMid slice" href="data:image/jpeg;base64,${thumbnail.base64}" />
         <text x="${thumbX + thumbWidth / 2}" y="${labelY}" text-anchor="middle" fill="#cbd5e1" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="700">${thumbnail.label}</text>`;
     });
-    const idY = isOverlaySheet ? 163 : 120;
-    const idSize = isOverlaySheet ? 20 : 17;
+    const idY = isLargeSheet ? 163 : 120;
+    const idSize = isLargeSheet ? 20 : 17;
     const scoreLabel = visibleScores?.get(tile.variant.engineId) ?? 'visible-score pending';
-    const scoreMarkup = isOverlaySheet
+    const scoreMarkup = isLargeSheet
       ? `<text x="${tileWidth / 2}" y="${tileHeight - 9}" text-anchor="middle" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600">${escapeXml(scoreLabel)}</text>`
       : '';
     return `
@@ -210,12 +215,12 @@ function measurePixelDifference(withOverlayBuffer: Buffer, baseBuffer: Buffer): 
 
 type IndexedAuditVariant = {frame: number; variant: Variant};
 
-function collectOverlayAuditVariants(seed: string, perEngine: number): IndexedAuditVariant[] {
+function collectAuditVariants(category: 'overlays' | 'motion', seed: string, perEngine: number): IndexedAuditVariant[] {
   const samples: IndexedAuditVariant[] = [];
   let frameOffset = 0;
-  for (const engine of listEngines('overlays')) {
+  for (const engine of listEngines(category)) {
     const total = countEngineVariants(engine);
-    const rng = createRng(`${seed}:overlay-pixel-audit:${engine.id}`);
+    const rng = createRng(`${seed}:${category}-pixel-audit:${engine.id}`);
     const swaps = new Map<number, number>();
     for (let i = 0; i < perEngine; i++) {
       const selectedIndex = i + Math.floor(rng() * (total - i));
@@ -230,17 +235,18 @@ function collectOverlayAuditVariants(seed: string, perEngine: number): IndexedAu
 }
 
 function makePixelAuditReport(
+  category: 'overlays' | 'motion',
   rows: PixelAuditRow[],
   seed: string,
   perEngine: number,
 ): {markdown: string; failedEngines: string[]; visibleScores: Map<string, string>} {
   const config = OVERLAY_VISIBILITY_AUDIT_CONFIG;
-  const engines = listEngines('overlays');
+  const engines = listEngines(category);
   const failures: string[] = [];
   const counts = new Map(engines.map((engine) => [engine.id, {tested: 0, invisible: 0, tooStrong: 0, okay: 0, visible: 0}]));
   for (const row of rows) {
     const result = counts.get(row.engineId);
-    if (!result) throw new Error(`Unknown overlay engine in pixel audit: ${row.engineId}`);
+    if (!result) throw new Error(`Unknown engine in pixel audit: ${row.engineId}`);
     result.tested++;
     if (row.visible) result.visible++;
     if (row.status === 'INVISIBLE') result.invisible++;
@@ -261,14 +267,14 @@ function makePixelAuditReport(
     row.tested === 0 ? 'visible-score unavailable' : `visible-score ${row.visible}/${row.tested} (${Math.round(row.visible / row.tested * 100)}%)`,
   ]));
   const table = [
-    '| Engine | Tested | Invisible | Too strong | OK |',
-    '|---|---:|---:|---:|---:|',
-    ...summary.map((row) => `| ${row.engineId} | ${row.tested} | ${row.invisible} | ${row.tooStrong} | ${row.okay} |`),
+    '| Engine | Tested | Visible | Invisible | Too strong | OK |',
+    '|---|---:|---:|---:|---:|---:|',
+    ...summary.map((row) => `| ${row.engineId} | ${row.tested} | ${row.visible} | ${row.invisible} | ${row.tooStrong} | ${row.okay} |`),
   ];
   const markdown = [
-    '# Overlay pixel visibility audit',
+    `# ${category === 'motion' ? 'Motion graphics' : 'Overlay'} pixel visibility audit`,
     '',
-    `Compared ${perEngine} seeded samples per engine (${rows.length} variants total) at progress frames ${config.progressFrames.join('/')} against the same colourful A-scene without the overlay. Render size: 480×270. Seed: ${seed}.`,
+    `Compared ${perEngine} seeded samples per engine (${rows.length} variants total) at progress frames ${config.progressFrames.join('/')} against the same colourful A-scene without the effect. Render size: 480×270. Seed: ${seed}.`,
     `A variant counts as visible if ANY progress point reaches mean RGB difference ≥ ${(config.meanDifferenceVisible * 100).toFixed(2)}%, OR if at least ${config.minimumChangedBlocks} separate ${config.localBlockSize}×${config.localBlockSize} blocks each have ≥ ${(config.changedPixelSharePerBlock * 100).toFixed(0)}% of pixels changed by ≥ ${(config.changedPixelDifference * 100).toFixed(0)}% per pixel. The mean threshold is unchanged from the prior audit; the block test catches thin lines and sparse shapes without relaxing it.`,
     `Too strong means more than ${(config.tooStrongFrameShare * 100).toFixed(0)}% of the full frame changes by ≥ ${(config.tooStrongPixelDifference * 100).toFixed(0)}% per pixel at any progress point. Sampling is without replacement within each engine and is repeatable from the workflow seed.`,
     `Four qualifying blocks avoid counting one isolated speck as visible; a one-pixel line across a 16×16 block changes about 6.25% of that block, above the 4% local threshold.`,
@@ -281,20 +287,21 @@ function makePixelAuditReport(
   return {markdown, failedEngines: failures, visibleScores};
 }
 
-async function runOverlayPixelAudit(
+async function runCategoryPixelAudit(
+  category: 'overlays' | 'motion',
   serveUrl: string,
   browser: Awaited<ReturnType<typeof openBrowser>>,
   seed: string,
   perEngine: number,
 ): Promise<{rows: PixelAuditRow[]; markdown: string; failedEngines: string[]; visibleScores: Map<string, string>}> {
   const config = OVERLAY_VISIBILITY_AUDIT_CONFIG;
-  const variants = collectOverlayAuditVariants(seed, perEngine);
+  const variants = collectAuditVariants(category, seed, perEngine);
   const first = variants[0]?.variant;
   if (!first) {
     throw new Error('No overlay variants available for pixel audit.');
   }
 
-  const baseInputProps = {category: 'overlays' as const, variantId: first.id, showOverlay: false};
+  const baseInputProps = {category, variantId: first.id, showOverlay: false};
   const baseComposition = await selectComposition({
     serveUrl,
     id: 'FXPreview',
@@ -326,12 +333,12 @@ async function runOverlayPixelAudit(
 
   const auditComposition = await selectComposition({
     serveUrl,
-    id: 'OverlayPixelAudit',
+    id: category === 'motion' ? 'MotionPixelAudit' : 'OverlayPixelAudit',
     inputProps: {},
     puppeteerInstance: browser,
     logLevel: 'error',
   });
-  const totalOverlayVariants = countVariants('overlays');
+  const totalOverlayVariants = countVariants(category);
   const progressCount = config.progressFrames.length;
   const expectedDuration = totalOverlayVariants * progressCount;
   if (auditComposition.durationInFrames !== expectedDuration) {
@@ -347,7 +354,7 @@ async function runOverlayPixelAudit(
   }
   const measurementsByVariant = new Map<number, PixelDifferenceMeasurement[]>();
   const estimatedSeconds = Math.ceil(frames.length * ESTIMATED_SECONDS_PER_FRAME_PER_WORKER / RENDER_CONCURRENCY + 30);
-  console.log(`Pixel audit sample: ${perEngine} per engine × ${listEngines('overlays').length} engines = ${variants.length} variants / ${frames.length} stills, seed="${seed}", size=480×270, frames=${config.progressFrames.join('/')}.`);
+  console.log(`Pixel audit sample: ${perEngine} per engine × ${listEngines(category).length} engines = ${variants.length} variants / ${frames.length} stills, seed="${seed}", size=480×270, frames=${config.progressFrames.join('/')}.`);
   console.log(`Estimated pixel-audit time: about ${Math.ceil(estimatedSeconds / 60)} minutes (estimate assumes ${ESTIMATED_SECONDS_PER_FRAME_PER_WORKER}s/frame/worker, ${RENDER_CONCURRENCY}-way concurrency from ${os.cpus().length} detected cores, plus 30s setup; actual runtime depends on the runner).`);
   console.log('Rendering with the shared browser instance; the static unaltered A-scene baseline is rendered once and reused at all three progress points.');
   await renderFrames({
@@ -392,11 +399,11 @@ async function runOverlayPixelAudit(
     rows.push({engineId: sample.variant.engineId, variantId: sample.variant.id, visible, status});
   }
 
-  const report = makePixelAuditReport(rows, seed, perEngine);
-  console.log('\nOVERLAY PIXEL AUDIT — each variant tested at 25%, 50%, and 75%');
+  const report = makePixelAuditReport(category, rows, seed, perEngine);
+  console.log(`\n${category.toUpperCase()} PIXEL AUDIT — each variant tested at 25%, 50%, and 75%`);
   console.log(`VISIBLE if mean difference ≥ ${(config.meanDifferenceVisible * 100).toFixed(2)}% OR at least ${config.minimumChangedBlocks} ${config.localBlockSize}×${config.localBlockSize} blocks each change ≥ ${(config.changedPixelSharePerBlock * 100).toFixed(0)}% of pixels by ≥ ${(config.changedPixelDifference * 100).toFixed(0)}%; TOO STRONG if > ${(config.tooStrongFrameShare * 100).toFixed(0)}% of the frame changes by ≥ ${(config.tooStrongPixelDifference * 100).toFixed(0)}%.`);
-  console.log('| Engine | Tested | Invisible | Too strong | OK |');
-  console.log('|---|---:|---:|---:|---:|');
+  console.log('| Engine | Tested | Visible | Invisible | Too strong | OK |');
+  console.log('|---|---:|---:|---:|---:|---:|');
   const summaryRows = report.markdown.split('\n').filter((line) => line.startsWith('| ') && !line.includes('Engine |') && !line.startsWith('|---'));
   summaryRows.forEach((line) => console.log(line));
   console.log(`Pixel-audited ${rows.length} seeded variants at all ${progressCount} progress points (${frames.length} total stills).`);
@@ -409,8 +416,8 @@ async function main(): Promise<void> {
   if (categoryCount === 0) {
     throw new Error(`Category "${category}" has no registered variants yet.`);
   }
-  const variants = category === 'overlays'
-    ? listEngines('overlays').map((engine) => {
+  const variants = category === 'overlays' || category === 'motion'
+    ? listEngines(category).map((engine) => {
         const total = countEngineVariants(engine);
         const index = Math.floor(createRng(`${seed}:${engine.id}`)() * total);
         return buildVariant(engine, index);
@@ -498,8 +505,8 @@ async function main(): Promise<void> {
     }
     await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
     console.log(`Contact sheet: ${sheetPath}`);
-    if (category === 'overlays') {
-      const audit = await runOverlayPixelAudit(serveUrl, browser, seed, auditPerEngine);
+    if (category === 'overlays' || category === 'motion') {
+      const audit = await runCategoryPixelAudit(category, serveUrl, browser, seed, auditPerEngine);
       pixelReport = audit.markdown;
       pixelFailures = audit.failedEngines;
       pixelVisibleScores = audit.visibleScores;
@@ -516,7 +523,7 @@ async function main(): Promise<void> {
   console.log(`Unique tiles: ${uniqueTileCount} / ${renderedTiles.length}; identical tiles: ${duplicateTileCount}.`);
 
   if (pixelReport) {
-    const reportPath = resolve('out/overlay-pixel-audit.md');
+    const reportPath = resolve(`out/${category}-pixel-audit.md`);
     await writeFile(reportPath, pixelReport, 'utf8');
     console.log(`Pixel audit report: ${reportPath}`);
     if (pixelVisibleScores) {
@@ -531,7 +538,7 @@ async function main(): Promise<void> {
     );
   }
   if (pixelFailures.length > 0) {
-    throw new Error(`Overlay pixel audit failed: invisible rate exceeds 10% for ${pixelFailures.join('; ')}.`);
+    throw new Error(`Pixel audit failed: invisible rate exceeds 10% for ${pixelFailures.join('; ')}.`);
   }
 }
 
