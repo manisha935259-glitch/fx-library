@@ -1,11 +1,11 @@
 # fx-library
 
 Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
-motion graphics, and full scene templates — all made with code (CSS, SVG,
-canvas, React). No external image/video/audio files, no paid services.
+motion graphics, camera moves, and continuous multi-stop sequences — all made with code (CSS, SVG,
+React). No external image/video/audio files, no paid services.
 
-> Status: **Part 5.5 done** — 20 camera-move engines for single photos/clips are registered, sampled, previewed, and included in the font/text-test workflow.
-> Part 5.6 adds sequences; Parts 6–7 add templates and the catalog.
+> Status: **Part 5.6 done** — 20 camera-move engines and 17 continuous sequence-track engines are registered, sampled, previewed, and included in the font/text-test workflow.
+> Parts 6–7 add templates and the catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -13,7 +13,7 @@ canvas, React). No external image/video/audio files, no paid services.
 npm install
 npm run build      # strict TypeScript check (must pass with no errors)
 npm run count      # variant counts per category
-npm run check:motion # sample transition/mask/overlay/motion animation + long-text bounds
+npm run check:motion # sample animation + sequence layout, motion, and long-text bounds
 npm run still      # render 1 test still to out/test-still.png
 npm run dev        # open Remotion Studio in the browser
 ```
@@ -27,6 +27,7 @@ src/fx/masks/       22 distinct CSS mask engines + params              (Part 3)
 src/fx/overlays/    30 translucent CSS/SVG overlay engines + params   (Part 4)
 src/fx/motion/      30 parametric motion-graphics engines (Part 5)
 src/fx/camera/      20 camera moves for one photo/clip (Part 5.5)
+src/fx/sequence/    17 multi-item sequence tracks (Part 5.6)
 src/fx/templates/   full scene templates combining the above          (Part 6)
 src/fx/index.ts     exports everything
 scripts/            count.ts, build-catalog.ts
@@ -78,57 +79,104 @@ console.log(listVariants('transitions').length); // same as countVariants
 
 ## Part 2.5 preview workflow
 
-The manual GitHub Actions workflow **Preview FX variants** accepts a registered category, mode, seed, and optional engine. The default `pages` mode renders a separate 1080-pixel-wide PNG for every engine, with four large progress frames (0/33/66/100%), its engine name, variant ID, and parameters; `out/pages/index.md` indexes pages named in engine order. Enter an engine ID or name in `pages` mode to render six repeatable variants of only that engine. `clips` makes one muted 640×360, three-second MP4 per engine by default; `clips_per_engine` accepts 1–3 and the estimated render time is printed before encoding. The `limit` input caps pages or clips to the first N outputs (`0` means all). `pages` begins with a checked `00-selftest.png`; every page, contact-sheet raster, and three clip thumbnails per MP4 get a unique-colour/luminance blank check, and any BLANK output fails the workflow and is listed in the run Summary. `contact` preserves the compact SVG sheet. The CLI `text-test` mode remains available for Hindi/Latin text coverage. Transitions and masks use the same A/B scenes as the earlier previews; overlays and motion use Scene A; camera previews use the detailed, asymmetric test photograph scene. Camera audit renders reveal uncovered edges against hot pink while the contact-sheet background stays neutral. The workflow's category input accepts registry values without a static dropdown so future registered categories can use the same modes. From a Node environment, run:
+The manual GitHub Actions workflow **Preview FX variants** accepts a registered category, mode, seed, and optional engine. The default `pages` mode renders a separate 1080-pixel-wide PNG for every engine, with four large progress frames (0/33/66/100%), its engine name, variant ID, and parameters; `out/pages/index.md` indexes pages named in engine order. Enter an engine ID or name in `pages` mode to render six repeatable variants of only that engine. `clips` makes one muted 640×360, eight-second MP4 per engine (long enough to pass five sequence stops); `clips_per_engine` accepts 1–3 and the estimated render time is printed before encoding. The `limit` input caps pages or clips to the first N outputs (`0` means all). `pages` begins with a checked `00-selftest.png`; every page, contact-sheet raster, and three clip thumbnails per MP4 get a unique-colour/luminance blank check, and any BLANK output fails the workflow and is listed in the run Summary. `contact` preserves the compact SVG sheet. The CLI `text-test` mode verifies Hindi/Latin text coverage for motion, camera, and sequence labels. Transitions and masks use the same A/B scenes as the earlier previews; overlays and motion use Scene A; camera previews use the detailed asymmetric test scene; sequence previews use 16 colourful numbered caller-data cards, including `1977`, `Voyager 1`, `24,000,000 km`, and `भारत की अंतरिक्ष यात्रा`. The workflow's category input accepts registered values without a static dropdown so new categories work with the same modes.
 
 ```bash
-npm run preview -- --category transitions --mode pages --seed 1
-npm run preview -- --category camera --mode clips --clips-per-engine 1 --seed 1
-npm run preview -- --category transitions --mode pages --engine fade
+npm run preview -- --category sequence --mode pages --seed 1
+npm run preview -- --category sequence --mode clips --limit 1 --seed 1
+npm run preview -- --category sequence --mode text-test --seed 1
 ```
 
-`contact` writes source stills under `out/preview/tiles/` and `out/contact-sheet.svg`; `pages` writes only the ordered PNGs and `index.md` under `out/pages/`; `clips` writes only MP4s under `out/clips/`. Each workflow artifact contains only the selected category and mode output. `out` is cleaned at the start of the workflow and by the renderer itself. Actions runs seeded samples for overlays, motion, and camera categories, rendering paired real PNG pixels at 480×270; each audit defaults to 60 samples per engine, configurable from 1 to 250 with `audit_per_engine`. A seed makes engine samples repeatable. Overlay and motion reports list visible, invisible, too-strong, and OK results. Their sampled graphics are compared at 25%, 50%, and 75% against the same colourful A-scene without the effect, and count as visible if the 0.35% mean normalized RGB threshold passes OR at least four 16×16 blocks each have 4% of pixels changed by 6% or more. Camera reports list per-engine STATIC, EDGE-GAP, and OK totals: STATIC requires both 25↔50 and 25↔75 mean RGB differences to be below 1.2%, and EDGE-GAP means any hot-pink pixel at 0%, 10%, …, 100%. Camera engines fail above 10% STATIC or 2% EDGE-GAP. Every category audit writes its table to the GitHub Actions Summary; camera includes STATIC/EDGE-GAP/OK counts and per-engine min/median/max measured Δ25–75, while overlays/motion include visibility results and temporal-difference ranges. Each audit summary also lists the five lowest median motion scores. The mode-specific artifact still uploads even when an audit threshold fails, and the job timeout is 40 minutes. Pixel rendering uses `Math.min(os.cpus().length, 4)` concurrency. Motion text comes from variant params, including preview samples `1977`, `Voyager 1`, and `24,000,000 km`; a Devanagari-capable font stack and wrapping/capped text boxes support long English and Hindi copy. `npm run check:motion` checks long text at 1080×1920 and 1920×1080. Transitions, masks, and overlays use colourful A/B test scenes; motion graphics layer over colourful Scene A.
+`contact` writes source stills under `out/preview/tiles/` and `out/contact-sheet.svg`; `pages` writes the ordered PNGs and `index.md` under `out/pages/`; `clips` writes MP4s under `out/clips/`. Each workflow artifact contains only the selected category and mode output. `out` is cleaned at the start of each workflow. Actions runs seeded samples for overlays, motion, camera, and sequence categories; pixel audits default to 60 variants per engine, configurable from 1 to 250 with `audit_per_engine`. Sequence and camera sample 320×180 PNGs; overlays and motion render paired real PNG pixels at 480×270. The seed makes variant samples repeatable. Overlay and motion reports list visible, invisible, too-strong, and OK results. Their sampled graphics are compared at 25%, 50%, and 75% against the same colourful A-scene without the effect, and count as visible if the 0.35% mean normalized RGB threshold passes OR at least four 16×16 blocks each have 4% of pixels changed by 6% or more. Camera and sequence reports include per-engine STATIC, EDGE-GAP, and OK totals: STATIC requires both 25↔50 and 25↔75 mean RGB differences below 1.2%, and EDGE-GAP means any hot-pink sentinel pixel at 0%, 10%, …, 100%. Engines fail above 10% STATIC or 2% EDGE-GAP. Each audit writes its table to the GitHub Actions Summary; camera and sequence include per-engine min/median/max measured Δ25–75. The mode-specific pages or contact artifact still uploads when an audit threshold fails; the workflow timeout is 40 minutes. Pixel rendering uses `Math.min(os.cpus().length, 4)` concurrency.
 
 ## Part 2 transition engines
 
-The transition category currently contains **31 engines** and **56,512 indexed variants**. Each incoming-scene transition accepts `frame`, `durationInFrames`, `width`, `height`, `children` (the incoming scene), and optional `from` (the outgoing scene). Engines are registered when `src/fx/index.ts` is imported.
+The transition category contains **31 engines** and **56,512 indexed variants**. Each incoming-scene transition accepts `frame`, `durationInFrames`, `width`, `height`, `children` (the incoming scene), and optional `from` (the outgoing scene). Engines register when `src/fx/index.ts` is imported.
 
 ```ts
 import {getVariant, getEngine, countVariants} from './src/fx/index';
-
 const variant = getVariant('diamondWipe-00042');
 const engine = getEngine(variant.engineId);
 console.log(countVariants('transitions')); // 56512
-// Render it with: engine?.render({params: variant.params, frame: 12,
-//   durationInFrames: 30, width: 1280, height: 720, children: nextScene, from: currentScene})
+// engine?.render({params: variant.params, frame: 12, durationInFrames: 30,
+//   width: 1280, height: 720, children: nextScene, from: currentScene})
 ```
 
 Transition families include slide, push, zoom, spin, directional and circle wipes, diamond/diagonal/iris reveals, shutters/blinds, split/cross/clock/shape wipes, flips, rotation, and directional movement. They use React/CSS transforms, clipping and filters—no downloaded media or per-pixel loops.
 
 ## Part 3 masks
 
-The masks category contains **22 separate mask engines** and **88,000 indexed variants**. Each engine reveals Scene B over Scene A with a different shape or moving pattern (circle, ellipse, star, heart, diagonal, checkerboard, slats, wave, spiral, fan, and others). Every mask supports easing, direction, anchor, scale, and edge softness parameters. Scale values are kept near 1 so they change the look without skipping the middle of the reveal. `getMotionProgress()` blends and bounds easing so transitions and masks remain mostly at Scene A near 10%, reach Scene B by 90%, and move through the middle. Run `npm run check:motion` for a seeded browserless check of 300 variants per engine.
+The masks category contains **22 separate mask engines** and **88,000 indexed variants**. Each engine reveals Scene B over Scene A with a different shape or moving pattern (circle, ellipse, star, heart, diagonal, checkerboard, slats, wave, spiral, fan, and others). Every mask supports easing, direction, anchor, scale, and edge softness parameters. Scale values stay near 1 so they change the look without skipping the middle of the reveal. `getMotionProgress()` blends and bounds easing so transitions and masks remain mostly at Scene A near 10%, reach Scene B by 90%, and move through the middle. Run `npm run check:motion` for seeded checks of 300 variants per engine.
 
 ## Part 4 overlays
 
-The overlays category contains **30 animated engines** and **72,000 indexed variants**. It includes bokeh, grain, scanlines, film gate, light leaks, lens flare, dust, sparkles, confetti, rays, halftone, grids, vignette, frame borders, prisms, waveforms, equalizers, ribbons, weather particles, glitch bars, rings, and a moving spotlight. Each engine varies opacity, palette, scale, speed, and direction; opacity ranges are tuned per visual class from 22% for subtle textures to 70% for larger particles and light effects. The seeded `FXPreview` renders overlays over the colourful A-scene at 25%, 50%, and 75%. The markup-only `npm run check:motion` checks seeded samples for changing frames; the Actions pixel-audit composition samples actual PNGs against the unaltered scene.
+The overlays category contains **30 animated engines** and **72,000 indexed variants**. It includes bokeh, grain, scanlines, film gate, light leaks, lens flare, dust, sparkles, confetti, rays, halftone, grids, vignette, frame borders, prisms, waveforms, equalizers, ribbons, weather particles, glitch bars, rings, and a moving spotlight. Each engine varies the actual graphic/motion plus opacity, palette, scale, speed, and direction. The seeded preview renders over colourful Scene A at 25%, 50%, and 75%. The markup-only `npm run check:motion` checks seeded samples; Actions pixel audits compare PNGs against the unaltered scene.
 
 ## Part 5 motion graphics
 
-The motion category contains **30 distinct engines** with **69,120 indexed variants** (2,304 parameter combinations per engine). Engines cover counters and number rolls, lower thirds, title and per-letter/word reveals, arrows, highlight boxes, callouts, progress and timeline bars, date stamps, map pins, radar rings, scribble underlines, tags, quote marks, stat cards, tickers, toasts, corner brackets, circle emphasis, countdown rings, badges, chapter markers, speech bubbles, typing cursors, metric deltas, and sliding banners. Motion variants vary the actual graphic/text layout and animation controls; palette is only one of the parameters. All content is data-driven from `text`, `label`, and `value` parameters. The renderers support Devanagari with a multilingual font stack, script-aware word reveals, line wrapping, and clipped text containers. `preview.yml` creates a colourful Scene A contact sheet with 2 columns, larger tiles, and 25/50/75% thumbnails; every engine has a representative preview. The workflow also compares 60 seeded PNG samples per motion engine by default.
+The motion category contains **30 distinct engines** with **69,120 indexed variants**. Engines include counters, lower thirds, title and per-letter/word reveals, arrows, highlight boxes, callouts, progress bars, date stamps, map pins, radar rings, tags, stat cards, tickers, toasts, chapter markers, typing cursors, and banners. Text is data-driven through variant parameters. The renderer supports Devanagari with a multilingual font stack, script-aware word reveals, line wrapping, and clipped text boxes.
 
 ### Part 5.1 text rendering
 
-The Actions workflow installs `fonts-noto-core` and `fonts-liberation` before browser rendering. Motion graphics and the preview composition share the `Noto Sans Devanagari` / `Liberation Sans` stack. The browser logs and requires `document.fonts.check()` for both families. Per-letter text animations detect Devanagari automatically and reveal whole words; Latin text keeps grapheme-level animation.
+The Actions workflow installs `fonts-noto-core` and `fonts-liberation`. The preview shares the `Noto Sans Devanagari` / `Liberation Sans` stack and requires browser `document.fonts.check()` for both families. Per-letter effects detect Devanagari and reveal whole words; Latin text keeps grapheme-level animation.
 
-Set the workflow `mode` input to **text-test** to render, for every motion and camera engine, full-size 1280×720 Hindi (including `क्ष त्र ज्ञ श्र द्य`) and English (`Voyager 1 - 24,000,000 km`) images at 100% progress. The run also compares each Hindi render with a same-engine image using deliberate U+10FFFF missing glyphs; a near-identical image fails the tofu check. PNGs are saved under `out/text-test/images/`, with four-image 2×2 SVG pages under `out/text-test/pages/`; the workflow artifact contains the whole folder.
+Set workflow `mode` to **text-test** to render for each motion, camera, and sequence engine full-size 1280×720 Hindi (including `क्ष त्र ज्ञ श्र द्य`) and English (`Voyager 1 - 24,000,000 km`) images. The workflow compares Hindi output to a same-engine image using deliberate U+10FFFF missing glyphs; a near-identical image fails the tofu check. Images and 2×2 SVG pages are saved under `out/text-test/`.
 
 ## Part 5.5 camera
 
-The camera category contains **20 engines** and **327,680 variants**. It animates one image/video input supplied as `children`: documentary Ken Burns, push/pull, drift, handheld, rack focus, blur/speed-ramp zoom, whip pan, 3D tilt/rotate, perspective slide, 3-layer parallax, dolly zoom, orbit, Dutch tilt, vertical/diagonal pans, snap zoom, and pan/focus. Each engine uses start/end scale, pan direction/distance, easing, blur, tilt, perspective, shake, duration, and an input caption. Overscan is calculated from the frame dimensions and current transform to keep picture coverage; `check:motion` samples 25/50/75% for motion and positive edge-coverage margin. Camera captions use the shared Noto Sans Devanagari/Liberation Sans stack and participate in the workflow text-test mode.
+The camera category contains **20 engines** and **327,680 variants**. It animates one caller-supplied image/video scene with Ken Burns, push/pull, drift, handheld, rack focus, blur/speed-ramp zoom, whip pan, 3D tilt/rotate, perspective slide, parallax, dolly zoom, orbit, Dutch tilt, pans, snap zoom, and pan/focus. Overscan is calculated from frame dimensions and transforms to keep image coverage. `npm run check:motion` checks motion and edge-coverage metadata; camera captions use the shared multilingual font stack and text-test mode.
+
+## Part 5.6 sequences
+
+The sequence category contains **17 layout engines** and **3,870,720 indexed variants**. A sequence is one continuous camera track that pauses on caller-supplied items, then continues with consistent speed/easing. Track engines make structural layout or motion changes: straight horizontal/vertical strips, S-curves, zigzags, staircases, spirals, 3D carousels, perspective tunnels, filmstrips, stacked cards, parallax strips, circular orbit/radial tracks, diagonal/wave/arc tracks, and square circuits. Tracks use CSS transforms and SVG connectors only.
+
+Every engine reads a `SequenceItem[]` from the `items` render input; item content is not embedded in the engines. Each item can be a `photo`, `text`, `number`, or `date`, with a stable `id`, title, optional detail/value/color, and optional image URL. Parameters expose `itemCount` (3–30), spacing, travel speed, pause duration, easing, forward/backward direction, connector style, active-item scale, inactive dim/blur, card size, and—on applicable 3D engines—tilt and perspective. Titles reveal by word, including Devanagari, and the library's font test checks the Devanagari font and tofu comparison.
+
+```ts
+import {buildVariant, countEngineVariants, createRng, getEngine} from './src/fx';
+import type {SequenceItem} from './src/fx';
+
+const items: SequenceItem[] = [
+  {id: '01', kind: 'date', title: '1977', detail: 'Launch year', color: '#ef4444'},
+  {id: '02', kind: 'text', title: 'Voyager 1', detail: 'The journey begins', color: '#f97316'},
+  {id: '03', kind: 'number', title: '24,000,000 km', detail: 'First milestone', color: '#0ea5e9', value: 24000000},
+  {id: '04', kind: 'text', title: 'भारत की अंतरिक्ष यात्रा', detail: 'A journey of discovery', color: '#f59e0b'},
+  {id: '05', kind: 'photo', title: 'Blue horizon', detail: 'A new perspective', color: '#22c55e'},
+  {id: '06', kind: 'date', title: '1980', detail: 'A signal received', color: '#14b8a6'},
+  {id: '07', kind: 'number', title: '1,000 days', detail: 'Time in motion', color: '#06b6d4'},
+  {id: '08', kind: 'photo', title: 'Deep space', detail: 'Past the outer planets', color: '#0ea5e9'},
+  {id: '09', kind: 'text', title: 'Golden record', detail: 'Sounds from Earth', color: '#3b82f6'},
+  {id: '10', kind: 'date', title: '1990', detail: 'A distant portrait', color: '#6366f1'},
+  {id: '11', kind: 'number', title: '6 billion km', detail: 'A record distance', color: '#8b5cf6'},
+  {id: '12', kind: 'photo', title: 'Pale blue dot', detail: 'Home, seen from afar', color: '#a855f7'},
+  {id: '13', kind: 'text', title: 'Interstellar space', detail: 'Beyond the heliosphere', color: '#d946ef'},
+  {id: '14', kind: 'date', title: '2012', detail: 'A boundary crossed', color: '#ec4899'},
+  {id: '15', kind: 'number', title: 'One message', detail: 'Still travelling outward', color: '#f43f5e'},
+  {id: '16', kind: 'photo', title: 'The next horizon', detail: 'The road continues', color: '#fb7185'},
+];
+const seed = 'voyager-seed';
+const engineId = 'straightHorizontal'; // any registered sequence engine ID works here
+const engine = getEngine(engineId);
+if (!engine) throw new Error(`Unknown sequence engine: ${engineId}`);
+const rng = createRng(seed);
+const variantIndex = Math.floor(rng() * countEngineVariants(engine));
+const variant = buildVariant(engine, variantIndex); // repeatable engine params from the seed
+const frame = 120; // evaluate along a 241-frame, 8-second sequence
+const output = engine.render({
+  params: variant.params,
+  frame,
+  durationInFrames: 241,
+  width: 1920,
+  height: 1080,
+  items,
+});
+```
+
+The preview supplies 16 colourful placeholder items including the examples above. `npm run check:motion` samples every sequence engine at 25/50/75%, checks active-item/connector metadata, and tests long English/Hindi labels at 1080×1920 and 1920×1080. Sequence pixel audits sample 60 variants per engine by default, test STATIC and EDGE-GAP, and report per-engine min/median/max motion differences. `pages` creates one approximately 1080-pixel-wide PNG per engine with 0/33/66/100% frames and its variant parameters; focused `--engine <id>` pages show six seeded variants. Eight-second clips are rendered at 640×360 and checked for blank thumbnails.
 
 ## Test still composition
 
-`TestStill` (1280×720, 30 frames) displays a bright gradient background, visible text, and several geometric shapes.
+`TestStill` (1280×720, 30 frames) displays a bright gradient background, visible text, and geometric shapes.
 
 ```bash
 npm run still   # -> out/test-still.png

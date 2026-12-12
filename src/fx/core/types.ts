@@ -9,6 +9,7 @@ export const CATEGORIES = [
   'overlays',
   'motion',
   'camera',
+  'sequence',
   'templates',
 ] as const;
 
@@ -28,6 +29,17 @@ export type ParamDef =
   | {kind: 'choice'; values: readonly ParamValue[]}
   | {kind: 'range'; min: number; max: number; step: number};
 
+/** One caller-supplied stop on a sequence track. */
+export type SequenceItem = {
+  id: string;
+  kind: 'photo' | 'text' | 'number' | 'date';
+  title: string;
+  detail?: string;
+  value?: string | number;
+  color?: string;
+  imageUrl?: string;
+};
+
 /** Props passed to every engine render function. */
 export type EngineRenderProps<P extends Params = Params> = {
   params: P;
@@ -36,6 +48,8 @@ export type EngineRenderProps<P extends Params = Params> = {
   width: number;
   height: number;
   children?: ReactNode;
+  /** Caller-provided sequence stops; sequence engines never hardcode item content. */
+  items?: readonly SequenceItem[];
   /** Outgoing scene for transitions. If omitted, only `children` is rendered. */
   from?: ReactNode;
 };
