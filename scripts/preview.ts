@@ -12,6 +12,8 @@ import type {Category, Engine, Variant} from '../src/fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from '../src/fx/overlays/auditConfig';
 import {ENGLISH_TEXT_SAMPLE, HINDI_TEXT_SAMPLE, compareHindiToMissingGlyph} from './motion-text-test';
 import {CAMERA_AUDIT_PROGRESS_FRAMES} from '../src/CameraPixelAudit';
+import {SEQUENCE_AUDIT_PROGRESS_FRAMES} from '../src/SequencePixelAudit';
+import {SAMPLE_SEQUENCE_ITEMS} from '../src/fx/sequence/sampleItems';
 import {inspectImagePixels} from './image-audit';
 
 const DEFAULT_CATEGORY: Category = 'transitions';
@@ -19,6 +21,7 @@ type PreviewMode = 'contact' | 'pages' | 'clips' | 'text-test';
 const DEFAULT_COUNT = 24;
 const DEFAULT_SEED = '1';
 const DEFAULT_AUDIT_PER_ENGINE = 60;
+const PREVIEW_DURATION = 241; // Eight seconds at 30 fps; enough time to pass five sequence stops.
 const STANDARD_COLUMNS = 4;
 const STANDARD_TILE_WIDTH = 420;
 const STANDARD_THUMB_WIDTH = 128;
@@ -39,21 +42,20 @@ const CAMERA_TILE_WIDTH = 1280;
 const CAMERA_THUMB_WIDTH = 276;
 const CAMERA_THUMB_HEIGHT = 155;
 const CAMERA_TILE_HEIGHT = 268;
-const CAMERA_CONTACT_POINTS = [0, 33, 66, 100].map((frame) => ({label: `${frame}%`, frame}));
+const CAMERA_CONTACT_POINTS = [0, 33, 66, 100].map((percent) => ({label: `${percent}%`, frame: Math.round((PREVIEW_DURATION - 1) * percent / 100)}));
 const GAP = 12;
 const PADDING = 16;
 const PIXEL_AUDIT_SCALE = 0.375; // 1280×720 scaled to 480×270 for audit renders.
 const RENDER_CONCURRENCY = Math.min(os.cpus().length, 4);
 const MAX_AUDIT_PER_ENGINE = 250;
 const ESTIMATED_SECONDS_PER_FRAME_PER_WORKER = 0.8;
-const PROGRESS_POINTS = OVERLAY_VISIBILITY_AUDIT_CONFIG.progressFrames.map((frame) => ({label: `${frame}%`, frame}));
-const PREVIEW_DURATION = 101;
+const PROGRESS_POINTS = OVERLAY_VISIBILITY_AUDIT_CONFIG.progressFrames.map((progress) => ({label: `${progress}%`, frame: Math.round((PREVIEW_DURATION - 1) * progress / 100)}));
 
 type Thumbnail = {label: string; base64: string; hash: string};
 type RenderedTile = {variant: Variant; thumbnails: Thumbnail[]; hash: string};
 type PixelStatus = 'INVISIBLE' | 'TOO STRONG' | 'OK';
 type PixelAuditRow = {engineId: string; variantId: string; visible: boolean; status: PixelStatus};
-type PixelAuditCategory = 'overlays' | 'motion' | 'camera';
+type PixelAuditCategory = 'overlays' | 'motion' | 'camera' | 'sequence';
 
 function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode; engineName?: string; clipsPerEngine: number; limit: number} {
   const values = new Map<string, string>();
@@ -81,7 +83,7 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   }
   const rawAuditPerEngine = values.get('audit-per-engine') ?? String(DEFAULT_AUDIT_PER_ENGINE);
   const auditPerEngine = Number(rawAuditPerEngine);
-  const auditCategory = category === 'motion' || category === 'camera' ? category : 'overlays';
+  const auditCategory = category === 'motion' || category === 'camera' || category === 'sequence' ? category : 'overlays';
   const maxAuditPerEngine = Math.min(MAX_AUDIT_PER_ENGINE, ...listEngines(auditCategory).map(countEngineVariants));
   if (!Number.isInteger(auditPerEngine) || auditPerEngine < 1 || auditPerEngine > maxAuditPerEngine) {
     throw new Error(`Audit per engine must be a whole number from 1 to ${maxAuditPerEngine}, got: ${rawAuditPerEngine}`);
@@ -90,8 +92,8 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   if (rawMode !== 'contact' && rawMode !== 'pages' && rawMode !== 'clips' && rawMode !== 'text-test') {
     throw new Error(`Unknown preview mode "${rawMode}". Valid: contact, pages, clips, text-test`);
   }
-  if (rawMode === 'text-test' && category !== 'motion' && category !== 'camera') {
-    throw new Error('The text-test mode must target --category motion or --category camera.');
+  if (rawMode === 'text-test' && category !== 'motion' && category !== 'camera' && category !== 'sequence') {
+    throw new Error('The text-test mode must target --category motion, --category camera, or --category sequence.');
   }
   const engineName = values.get('engine')?.trim() || undefined;
   if (engineName && rawMode === 'contact') {
@@ -243,7 +245,7 @@ async function renderPhonePages(
   const directory = resolve('out/pages');
   await mkdir(directory, {recursive: true});
   await renderPageSelfTest(serveUrl, browser, directory, blankChecks);
-  const points = [0, 33, 66, 100].map((frame) => ({label: `${frame}%`, frame}));
+  const points = [0, 33, 66, 100].map((percent) => ({label: `${percent}%`, frame: Math.round((PREVIEW_DURATION - 1) * percent / 100)}));
   const indexLines = [
     `# ${category} preview pages`,
     '',
@@ -307,12 +309,12 @@ async function renderEngineClips(
       overwrite: true, logLevel: 'error',
     });
     const thumbnails = await renderVariantStills(serveUrl, browser, category, sample.variant, [
-      {label: '0%', frame: 0}, {label: '50%', frame: 45}, {label: '100%', frame: 89},
+      {label: '0%', frame: 0}, {label: '50%', frame: Math.floor((PREVIEW_DURATION - 1) / 2)}, {label: '100%', frame: PREVIEW_DURATION - 1},
     ], 82, 0.5);
     for (const thumbnail of thumbnails) {
       blankChecks.push(logBlankCheck(`${filename} thumbnail ${thumbnail.label}`, 'FXPreview', {category, variantId: sample.variant.id, frame: thumbnail.label}, thumbnail.buffer));
     }
-    console.log(`Rendered clip ${index + 1}/${samples.length}: ${filename} (640×360, 3s).`);
+    console.log(`Rendered clip ${index + 1}/${samples.length}: ${filename} (640×360, 8s).`);
   }
   console.log(`MP4 clips: ${directory}`);
 }
@@ -554,6 +556,110 @@ function meanRgbDifference(firstBuffer: Buffer, secondBuffer: Buffer): number {
     channelDifference += Math.abs((first.data[offset + 2] ?? 0) - (second.data[offset + 2] ?? 0));
   }
   return channelDifference / (first.width * first.height * 3 * 255);
+}
+
+async function runSequenceAudit(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  seed: string,
+  perEngine: number,
+): Promise<{markdown: string; failedEngines: string[]; motionScores: Map<string, string>}> {
+  const variants = collectAuditVariants('sequence', seed, perEngine);
+  if (variants.length === 0) throw new Error('No sequence variants available for pixel audit.');
+  const composition = await selectComposition({
+    serveUrl,
+    id: 'SequencePixelAudit',
+    inputProps: {},
+    puppeteerInstance: browser,
+    logLevel: 'error',
+  });
+  const progressFrames = SEQUENCE_AUDIT_PROGRESS_FRAMES;
+  const framesPerVariant = progressFrames.length;
+  const expectedDuration = countVariants('sequence') * framesPerVariant;
+  if (composition.durationInFrames !== expectedDuration) {
+    throw new Error(`Sequence audit composition duration ${composition.durationInFrames} does not match ${expectedDuration} indexed progress frames.`);
+  }
+  const frames = variants.flatMap((sample) => progressFrames.map((_, index) => sample.frame * framesPerVariant + index));
+  const sampleByFrame = new Map<number, IndexedAuditVariant>();
+  for (const sample of variants) progressFrames.forEach((_, index) => sampleByFrame.set(sample.frame * framesPerVariant + index, sample));
+  const images = new Map<number, Map<number, Buffer>>();
+  const edgeGapVariants = new Set<number>();
+  const edgeFrames = new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+  const keyFrames = new Set([25, 50, 75]);
+  console.log(`Sequence pixel audit: ${perEngine} seeded samples × ${listEngines('sequence').length} engines = ${variants.length} variants; sampled edge scan 0–100 by 10%, motion stills 25/50/75 at 320×180.`);
+  console.log(`Rendering ${frames.length} sampled sequence stills with ${RENDER_CONCURRENCY}-way concurrency from ${os.cpus().length} detected cores.`);
+  await renderFrames({
+    serveUrl, composition, inputProps: {}, puppeteerInstance: browser, outputDir: null,
+    frames, imageFormat: 'png', scale: CAMERA_AUDIT_SCALE, concurrency: RENDER_CONCURRENCY, logLevel: 'error',
+    onFrameBuffer: (buffer, auditFrame) => {
+      const sample = sampleByFrame.get(auditFrame);
+      if (!sample) throw new Error(`Missing sampled sequence variant at audit frame ${auditFrame}.`);
+      const progress = progressFrames[auditFrame % framesPerVariant];
+      if (progress === undefined) throw new Error(`Missing sequence progress for audit frame ${auditFrame}.`);
+      if (edgeFrames.has(progress) && containsHotPinkPixel(buffer)) edgeGapVariants.add(sample.frame);
+      if (keyFrames.has(progress)) {
+        const byProgress = images.get(sample.frame) ?? new Map<number, Buffer>();
+        byProgress.set(progress, buffer);
+        images.set(sample.frame, byProgress);
+      }
+    },
+    onFrameUpdate: (rendered) => {
+      if (rendered % 1000 === 0 || rendered === frames.length) console.log(`Sequence-audited ${rendered}/${frames.length} stills across ${variants.length} variants.`);
+    },
+    onStart: () => undefined,
+  });
+
+  const rows = variants.map((sample) => {
+    const byProgress = images.get(sample.frame);
+    const at25 = byProgress?.get(25);
+    const at50 = byProgress?.get(50);
+    const at75 = byProgress?.get(75);
+    if (!at25 || !at50 || !at75) throw new Error(`Sequence audit missed one of 25/50/75 for ${sample.variant.id}.`);
+    const mean25to50 = meanRgbDifference(at25, at50);
+    const mean25to75 = meanRgbDifference(at25, at75);
+    return {
+      engineId: sample.variant.engineId,
+      variantId: sample.variant.id,
+      mean25to50,
+      mean25to75,
+      isStatic: mean25to50 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD && mean25to75 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD,
+      hasEdgeGap: edgeGapVariants.has(sample.frame),
+    };
+  });
+  const failures: string[] = [];
+  const summaries = listEngines('sequence').map((engine) => {
+    const engineRows = rows.filter((row) => row.engineId === engine.id);
+    const tested = engineRows.length;
+    const staticCount = engineRows.filter((row) => row.isStatic).length;
+    const edgeGapCount = engineRows.filter((row) => row.hasEdgeGap).length;
+    const okCount = engineRows.filter((row) => !row.isStatic && !row.hasEdgeGap).length;
+    const motionValues = engineRows.map((row) => row.mean25to75);
+    if (tested && staticCount / tested > 0.1) failures.push(`${engine.id} ${staticCount}/${tested} STATIC`);
+    if (tested && edgeGapCount / tested > 0.02) failures.push(`${engine.id} ${edgeGapCount}/${tested} EDGE-GAP`);
+    return {
+      engineId: engine.id, tested, staticCount, edgeGapCount, okCount,
+      min: motionValues.length ? Math.min(...motionValues) : 0,
+      median: median(motionValues),
+      max: motionValues.length ? Math.max(...motionValues) : 0,
+    };
+  });
+  const motionScores = new Map(summaries.map((row) => [row.engineId, `motion-score Δ25–75 ${(row.median * 100).toFixed(2)}% median · STATIC ${row.staticCount}/${row.tested} · EDGE-GAP ${row.edgeGapCount}/${row.tested}`]));
+  const table = [
+    '| Engine | n | STATIC | EDGE-GAP | OK | Δ25–75 min | median | max |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|',
+    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`),
+  ];
+  const markdown = [
+    '# Sequence motion and edge audit', '',
+    `Compared ${perEngine} seeded variants per engine (${rows.length} total) at 320×180. Seed: ${seed}.`,
+    `STATIC uses the Part 4.4 two-test threshold: both whole-frame mean RGB differences (25↔50 and 25↔75) below ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}%; an engine fails above 10% STATIC. EDGE-GAP counts any sentinel pink pixel in sampled 0, 10, …, 100% edge frames; an engine fails above 2%. The sequence track paints a full-frame background and extends open connector endpoints by more than the viewport; closed tracks loop to their start.`,
+    'Motion-score Δ25–75 is whole-frame mean absolute RGB difference normalized by the full per-channel range; table gives per-engine min, median, and max.', '', ...table, '',
+  ].join('\n');
+  console.log('\nSEQUENCE MOTION / EDGE AUDIT');
+  console.log('| Engine | n | STATIC | EDGE-GAP | OK | Δ25–75 min | median | max |');
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|');
+  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  return {markdown, failedEngines: failures, motionScores};
 }
 
 async function runCameraAudit(
@@ -904,7 +1010,7 @@ async function runTextTest(
   browser: Awaited<ReturnType<typeof openBrowser>>,
   seed: string,
 ): Promise<void> {
-  const engineEntries = (['motion', 'camera'] as const).flatMap((category) => listEngines(category).map((engine) => ({category, engine})));
+  const engineEntries = (['motion', 'camera', 'sequence'] as const).flatMap((category) => listEngines(category).map((engine) => ({category, engine})));
   const imagesDirectory = resolve('out/text-test/images');
   const pagesDirectory = resolve('out/text-test/pages');
   await mkdir(imagesDirectory, {recursive: true});
@@ -926,6 +1032,7 @@ async function runTextTest(
         variantId: variant.id,
         showOverlay: true,
         paramsOverride: {text, label, caption: text, scale: 1.15, speed: 1.2, placement: 'top'},
+        ...(category === 'sequence' ? {items: [{...SAMPLE_SEQUENCE_ITEMS[3]!, id: 'text-test', title: text, detail: label}]} : {}),
       };
       const composition = await selectComposition({serveUrl, id: 'FXPreview', inputProps, puppeteerInstance: browser, logLevel: 'error'});
       let result: Buffer | undefined;
@@ -935,13 +1042,13 @@ async function runTextTest(
         inputProps,
         puppeteerInstance: browser,
         outputDir: null,
-        frames: [100],
+        frames: [PREVIEW_DURATION - 1],
         imageFormat: 'png',
         scale: 1,
         concurrency: RENDER_CONCURRENCY,
         logLevel: 'error',
         onFrameBuffer: (buffer, frame) => {
-          if (frame !== 100) throw new Error(`Text-test rendered unexpected frame ${frame}; expected 100% progress.`);
+          if (frame !== PREVIEW_DURATION - 1) throw new Error(`Text-test rendered unexpected frame ${frame}; expected 100% progress.`);
           result = buffer;
         },
         onFrameUpdate: () => undefined,
@@ -982,7 +1089,7 @@ async function runTextTest(
   const report = [
     '# Motion and camera text rendering test',
     '',
-    `Rendered all ${engineEntries.length} text-bearing motion and camera engines at 100% progress. Each image is full-size 1280×720 PNG; pages group four images in 2×2 layout. Seed: ${seed}.`,
+    `Rendered all ${engineEntries.length} text-bearing motion, camera, and sequence engines at 100% progress. Each image is full-size 1280×720 PNG; pages group four images in 2×2 layout. Seed: ${seed}.`,
     `Hindi sample: “${HINDI_TEXT_SAMPLE.replace(/\n/g, ' / ')}”. English sample: “${ENGLISH_TEXT_SAMPLE}”.`,
     'The browser checked both required system fonts with `document.fonts.check`; each Hindi image was also compared to the same graphic with every non-space text code point replaced by U+10FFFF.',
     '',
@@ -992,7 +1099,7 @@ async function runTextTest(
     '',
   ].join('\n');
   await writeFile(resolve('out/text-test/report.md'), report, 'utf8');
-  console.log(`Motion/camera text test complete: ${images.length} PNG images; ${Math.ceil(images.length / 4)} 2×2 pages; full report: out/text-test/report.md`);
+  console.log(`Motion/camera/sequence text test complete: ${images.length} PNG images; ${Math.ceil(images.length / 4)} 2×2 pages; full report: out/text-test/report.md`);
 }
 
 async function main(): Promise<void> {
@@ -1006,7 +1113,7 @@ async function main(): Promise<void> {
   let contactVariants: Variant[] = [];
   let engineSamples: EngineSample[] = [];
   if (mode === 'contact') {
-    contactVariants = category === 'overlays' || category === 'motion' || category === 'camera'
+    contactVariants = category === 'overlays' || category === 'motion' || category === 'camera' || category === 'sequence'
       ? listEngines(category).map((engine) => {
           const total = countEngineVariants(engine);
           const index = Math.floor(createRng(`${seed}:${engine.id}`)() * total);
@@ -1022,7 +1129,7 @@ async function main(): Promise<void> {
   }
 
   if (mode === 'clips') {
-    const totalFrames = engineSamples.length * 90;
+    const totalFrames = engineSamples.length * (PREVIEW_DURATION - 1);
     const estimatedSeconds = Math.ceil(totalFrames * ESTIMATED_SECONDS_PER_FRAME_PER_WORKER / RENDER_CONCURRENCY + engineSamples.length * 1.5 + 30);
     console.log(`Estimated clip render time: about ${Math.ceil(estimatedSeconds / 60)} minutes for ${engineSamples.length} clips at 640×360/30 fps using ${RENDER_CONCURRENCY}-way renderer concurrency (estimate ${ESTIMATED_SECONDS_PER_FRAME_PER_WORKER}s/frame/worker; actual runtime depends on runner).`);
   }
@@ -1083,7 +1190,12 @@ async function main(): Promise<void> {
       await renderEngineClips(serveUrl, browser, category, engineSamples, blankChecks);
     }
 
-    if (category === 'camera') {
+    if (category === 'sequence') {
+      const audit = await runSequenceAudit(serveUrl, browser, seed, auditPerEngine);
+      pixelReport = audit.markdown;
+      pixelFailures = audit.failedEngines;
+      pixelVisibleScores = audit.motionScores;
+    } else if (category === 'camera') {
       const audit = await runCameraAudit(serveUrl, browser, seed, auditPerEngine);
       pixelReport = audit.markdown;
       pixelFailures = audit.failedEngines;
@@ -1146,7 +1258,7 @@ async function main(): Promise<void> {
   if (contactDuplicateFailure) throw new Error(contactDuplicateFailure);
   console.log(`Preview complete: category=${category}; mode=${mode}; seed=${seed}; limit=${limit}; engines=${mode === 'contact' ? renderedTiles.length : engineSamples.length}.`);
   if (pixelFailures.length > 0) {
-    const failureSummary = category === 'camera'
+    const failureSummary = category === 'camera' || category === 'sequence'
       ? 'STATIC exceeds 10% or EDGE-GAP exceeds 2%'
       : 'invisible rate exceeds 10%';
     throw new Error(`Pixel audit failed: ${failureSummary} for ${pixelFailures.join('; ')}.`);

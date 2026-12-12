@@ -10,7 +10,7 @@ on:
         default: transitions
         type: string
       mode:
-        description: Compact contact sheet, phone-readable PNG pages, or MP4 clips
+        description: Compact contact sheet, phone-readable PNG pages, MP4 clips, or font/text test
         required: true
         default: pages
         type: choice
@@ -18,6 +18,7 @@ on:
           - contact
           - pages
           - clips
+          - text-test
       count:
         description: Number of unique variants for compact contact sheets (default 24)
         required: true
@@ -127,4 +128,12 @@ jobs:
         with:
           name: fx-${{ inputs.category }}-clips
           path: out/clips/
+          if-no-files-found: ignore
+
+      - name: Upload text-test images and report
+        if: always() && inputs.mode == 'text-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx-${{ inputs.category }}-text-test
+          path: out/text-test/
           if-no-files-found: ignore

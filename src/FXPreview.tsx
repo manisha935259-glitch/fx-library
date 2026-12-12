@@ -5,8 +5,9 @@ import {useCurrentFrame} from 'remotion';
 import {getEngine, getVariant, MOTION_FONT_STACK, CAMERA_FONT_STACK} from './fx';
 import type {Category, Params} from './fx';
 import {CameraTestScene} from './CameraTestScene';
+import {SAMPLE_SEQUENCE_ITEMS} from './fx/sequence/sampleItems';
 
-type FXPreviewProps = {category: Category; variantId: string; showOverlay?: boolean; paramsOverride?: Partial<Params>};
+type FXPreviewProps = {category: Category; variantId: string; showOverlay?: boolean; paramsOverride?: Partial<Params>; items?: readonly import('./fx').SequenceItem[]};
 type SceneProps = {letter: 'A' | 'B'; background: string; accent: string; detail: string};
 
 const FULL_FRAME: React.CSSProperties = {
@@ -124,7 +125,7 @@ const SceneLayer: React.FC<{children: React.ReactNode}> = ({children}) => (
 
 
 
-export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOverlay = true, paramsOverride}) => {
+export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOverlay = true, paramsOverride, items}) => {
   const frame = useCurrentFrame();
   const variant = getVariant(variantId);
   const engine = getEngine(variant.engineId);
@@ -133,6 +134,21 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOv
   }
   if (engine.category !== category) {
     throw new Error(`Preview category mismatch: requested ${category}, but ${variantId} is ${engine.category}`);
+  }
+
+  if (category === 'sequence') {
+    return (
+      <div style={{...FULL_FRAME, backgroundColor: '#08111f', fontFamily: MOTION_FONT_STACK}}>
+        {engine.render({
+          params: {...variant.params, ...paramsOverride} as typeof variant.params,
+          frame,
+          durationInFrames: 241,
+          width: 1280,
+          height: 720,
+          items: items ?? SAMPLE_SEQUENCE_ITEMS,
+        })}
+      </div>
+    );
   }
 
   const sceneA = (
@@ -166,7 +182,7 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOv
       {engine.render({
         params: {...variant.params, ...paramsOverride} as typeof variant.params,
         frame,
-        durationInFrames: 101,
+        durationInFrames: 241,
         width: 1280,
         height: 720,
         from,

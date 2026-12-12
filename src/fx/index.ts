@@ -13,6 +13,7 @@ import {maskEngines} from './masks';
 import {overlayEngines} from './overlays';
 import {motionEngines} from './motion';
 import {cameraEngines} from './camera';
+import {sequenceEngines} from './sequence';
 
 registerEngine(fadeEngine);
 registerEngine(slideEngine);
@@ -36,8 +37,11 @@ for (const engine of motionEngines) {
 for (const engine of cameraEngines) {
   registerEngine(engine);
 }
+for (const engine of sequenceEngines) {
+  registerEngine(engine);
+}
 
-export const FX_LIBRARY_VERSION = '0.5.5-part5.5';
+export const FX_LIBRARY_VERSION = '0.5.6-part5.6';
 
 export {CATEGORIES} from './core/types';
 export type {Category, Engine, EngineRenderProps, ParamDef, ParamValue, Params, Variant} from './core/types';
@@ -86,3 +90,7 @@ export {motionEngines, MOTION_ENGINE_COUNT, MOTION_FONT_STACK} from './motion';
 export type {MotionParams} from './motion';
 export {cameraEngines, CAMERA_ENGINE_COUNT, CAMERA_FONT_STACK} from './camera';
 export type {CameraParams} from './camera';
+export {sequenceEngines, SEQUENCE_ENGINE_COUNT} from './sequence';
+export {SAMPLE_SEQUENCE_ITEMS} from './sequence/sampleItems';
+export type {SequenceItem, SequenceLayoutName, SequenceParams} from './sequence';
+export {getSequenceLayoutPoints, sequenceFrameState} from './sequence';
