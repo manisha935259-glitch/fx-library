@@ -1,20 +1,20 @@
-// scripts/preview.ts — Render seeded FX previews at 25%, 50%, and 75%, then build a labelled contact sheet.
-// Usage: npm run preview -- --category transitions --count 24 --seed 1
+// scripts/preview.ts — Render seeded contact sheets, phone-readable pages, and short FX clips.
+// Usage: npm run preview -- --category camera --mode pages --seed 1
 import {createHash} from 'node:crypto';
-import {mkdir, rm, writeFile} from 'node:fs/promises';
+import {appendFile, mkdir, rm, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import * as os from 'node:os';
 import {bundle} from '@remotion/bundler';
-import {openBrowser, renderFrames, selectComposition} from '@remotion/renderer';
+import {openBrowser, renderFrames, renderMedia, selectComposition} from '@remotion/renderer';
 import {PNG} from 'pngjs';
 import {buildVariant, CATEGORIES, countEngineVariants, countVariants, createRng, listEngines, listVariants, MOTION_FONT_STACK} from '../src/fx';
-import type {Category, Variant} from '../src/fx';
+import type {Category, Engine, Variant} from '../src/fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from '../src/fx/overlays/auditConfig';
 import {ENGLISH_TEXT_SAMPLE, HINDI_TEXT_SAMPLE, compareHindiToMissingGlyph} from './motion-text-test';
 import {CAMERA_AUDIT_PROGRESS_FRAMES} from '../src/CameraPixelAudit';
 
 const DEFAULT_CATEGORY: Category = 'transitions';
-type PreviewMode = 'contact' | 'text-test';
+type PreviewMode = 'contact' | 'pages' | 'clips' | 'text-test';
 const DEFAULT_COUNT = 24;
 const DEFAULT_SEED = '1';
 const DEFAULT_AUDIT_PER_ENGINE = 60;
@@ -54,7 +54,7 @@ type PixelStatus = 'INVISIBLE' | 'TOO STRONG' | 'OK';
 type PixelAuditRow = {engineId: string; variantId: string; visible: boolean; status: PixelStatus};
 type PixelAuditCategory = 'overlays' | 'motion' | 'camera';
 
-function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode} {
+function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode; engineName?: string; clipsPerEngine: number} {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const name = args[i];
@@ -85,14 +85,23 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   if (!Number.isInteger(auditPerEngine) || auditPerEngine < 1 || auditPerEngine > maxAuditPerEngine) {
     throw new Error(`Audit per engine must be a whole number from 1 to ${maxAuditPerEngine}, got: ${rawAuditPerEngine}`);
   }
-  const rawMode = values.get('mode') ?? 'contact';
-  if (rawMode !== 'contact' && rawMode !== 'text-test') {
-    throw new Error(`Unknown preview mode "${rawMode}". Valid: contact, text-test`);
+  const rawMode = values.get('mode') ?? 'pages';
+  if (rawMode !== 'contact' && rawMode !== 'pages' && rawMode !== 'clips' && rawMode !== 'text-test') {
+    throw new Error(`Unknown preview mode "${rawMode}". Valid: contact, pages, clips, text-test`);
   }
   if (rawMode === 'text-test' && category !== 'motion' && category !== 'camera') {
     throw new Error('The text-test mode must target --category motion or --category camera.');
   }
-  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine, mode: rawMode};
+  const engineName = values.get('engine')?.trim() || undefined;
+  if (engineName && rawMode === 'contact') {
+    throw new Error('The --engine focused view requires --mode pages or --mode clips; use pages for six large variant images.');
+  }
+  const rawClipsPerEngine = values.get('clips-per-engine') ?? '1';
+  const clipsPerEngine = Number(rawClipsPerEngine);
+  if (!Number.isInteger(clipsPerEngine) || clipsPerEngine < 1 || clipsPerEngine > 3) {
+    throw new Error(`Clips per engine must be a whole number from 1 to 3, got: ${rawClipsPerEngine}`);
+  }
+  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine, mode: rawMode, engineName, clipsPerEngine};
 }
 
 function sampleUnique<T>(items: readonly T[], count: number, seed: string): T[] {
@@ -110,6 +119,151 @@ function sampleUnique<T>(items: readonly T[], count: number, seed: string): T[] 
     result.push(items[selectedValue] as T);
   }
   return result;
+}
+
+
+type EngineSample = {engine: Engine; variant: Variant};
+
+function normalizeEngineName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function selectCategoryEngines(category: Category, engineName?: string): Engine[] {
+  const engines = listEngines(category);
+  if (engines.length === 0) throw new Error(`Category "${category}" has no registered engines to preview.`);
+  if (!engineName) return engines;
+  const target = normalizeEngineName(engineName);
+  const match = engines.find((engine) => normalizeEngineName(engine.id) === target || normalizeEngineName(engine.name) === target);
+  if (!match) {
+    const choices = engines.map((engine) => `${engine.name} (${engine.id})`).join(', ');
+    throw new Error(`Unknown engine "${engineName}" in ${category}. Choose one of: ${choices}`);
+  }
+  return [match];
+}
+
+function chooseEngineSamples(category: Category, engines: Engine[], perEngine: number, seed: string): EngineSample[] {
+  return engines.flatMap((engine) => {
+    const total = countEngineVariants(engine);
+    if (perEngine > total) throw new Error(`Engine ${engine.id} has only ${total} variants; cannot sample ${perEngine}.`);
+    const indices = sampleUnique(Array.from({length: total}, (_, index) => index), perEngine, `${seed}:${category}:${engine.id}:preview`);
+    return indices.map((index) => ({engine, variant: buildVariant(engine, index)}));
+  });
+}
+
+function formatParams(params: Variant['params']): string {
+  const entries = Object.entries(params).map(([key, value]) => `${key}=${String(value)}`);
+  const full = entries.length > 0 ? entries.join('  ·  ') : '(no parameters)';
+  return full.length > 250 ? `${full.slice(0, 247)}…` : full;
+}
+
+type RenderedStill = {label: string; buffer: Buffer};
+
+async function renderVariantStills(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  category: Category,
+  variant: Variant,
+  framePoints: readonly {label: string; frame: number}[],
+  jpegQuality = 92,
+): Promise<RenderedStill[]> {
+  const inputProps = {category, variantId: variant.id, showOverlay: true};
+  const composition = await selectComposition({serveUrl, id: 'FXPreview', inputProps, puppeteerInstance: browser, logLevel: 'error'});
+  if (composition.props.variantId !== variant.id || composition.props.category !== category) {
+    throw new Error(`Preview props mismatch while rendering ${category}/${variant.id}.`);
+  }
+  const buffers = new Map<number, Buffer>();
+  await renderFrames({
+    serveUrl, composition, inputProps, puppeteerInstance: browser, outputDir: null,
+    frames: framePoints.map((point) => point.frame), imageFormat: 'jpeg', jpegQuality,
+    concurrency: RENDER_CONCURRENCY, logLevel: 'error',
+    onFrameBuffer: (buffer, frame) => { buffers.set(frame, buffer); },
+    onFrameUpdate: () => undefined, onStart: () => undefined,
+  });
+  return framePoints.map((point) => {
+    const buffer = buffers.get(point.frame);
+    if (!buffer) throw new Error(`Missing ${point.label} still for ${variant.id}.`);
+    return {label: point.label, buffer};
+  });
+}
+
+async function renderPhonePages(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  category: Category,
+  seed: string,
+  samples: EngineSample[],
+  focusedEngine: boolean,
+): Promise<void> {
+  const directory = resolve('out/pages');
+  await mkdir(directory, {recursive: true});
+  const points = [0, 33, 66, 100].map((frame) => ({label: `${frame}%`, frame}));
+  const indexLines = [
+    `# ${category} preview pages`,
+    '',
+    `Seed: ${seed}. Each PNG is 1080 pixels wide and shows one variant at 0%, 33%, 66%, and 100%.`,
+    '',
+  ];
+  const pageCompositionProps = await selectComposition({
+    serveUrl, id: 'FXPreviewPage', inputProps: {engineName: '', variantId: '', paramsText: '', frames: []},
+    puppeteerInstance: browser, logLevel: 'error',
+  });
+  for (let index = 0; index < samples.length; index++) {
+    const sample = samples[index];
+    if (!sample) continue;
+    const stills = await renderVariantStills(serveUrl, browser, category, sample.variant, points);
+    const inputProps = {
+      engineName: sample.engine.name,
+      variantId: sample.variant.id,
+      paramsText: formatParams(sample.variant.params),
+      frames: stills.map((still) => ({label: still.label, src: `data:image/jpeg;base64,${still.buffer.toString('base64')}`})),
+    };
+    let pageBuffer: Buffer | undefined;
+    await renderFrames({
+      serveUrl, composition: pageCompositionProps, inputProps, puppeteerInstance: browser,
+      outputDir: null, frames: [0], imageFormat: 'png', concurrency: RENDER_CONCURRENCY,
+      logLevel: 'error', onFrameBuffer: (buffer, frame) => {
+        if (frame !== 0) throw new Error(`Unexpected preview-page frame ${frame}.`);
+        pageBuffer = buffer;
+      }, onFrameUpdate: () => undefined, onStart: () => undefined,
+    });
+    if (!pageBuffer) throw new Error(`No page image returned for ${sample.variant.id}.`);
+    const sequence = String(index + 1).padStart(2, '0');
+    const filename = focusedEngine
+      ? `${sequence}-${sample.engine.id}-${sample.variant.id}.png`
+      : `${sequence}-${sample.engine.id}.png`;
+    await writeFile(resolve(directory, filename), pageBuffer);
+    indexLines.push(`${sequence}. [${sample.engine.name} · ${sample.variant.id}](${filename}) — ${formatParams(sample.variant.params)}`);
+    console.log(`Rendered phone page ${index + 1}/${samples.length}: ${filename}`);
+  }
+  await writeFile(resolve(directory, 'index.md'), `${indexLines.join('\n')}\n`, 'utf8');
+  console.log(`Phone-readable PNG pages and index: ${directory}`);
+}
+
+async function renderEngineClips(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  category: Category,
+  samples: EngineSample[],
+): Promise<void> {
+  const directory = resolve('out/clips');
+  await mkdir(directory, {recursive: true});
+  for (let index = 0; index < samples.length; index++) {
+    const sample = samples[index];
+    if (!sample) continue;
+    const inputProps = {category, variantId: sample.variant.id, showOverlay: true};
+    const composition = await selectComposition({serveUrl, id: 'FXPreview', inputProps, puppeteerInstance: browser, logLevel: 'error'});
+    const sequence = String(index + 1).padStart(2, '0');
+    const filename = `${sequence}-${sample.engine.id}-${sample.variant.id}.mp4`;
+    const outputLocation = resolve(directory, filename);
+    await renderMedia({
+      serveUrl, composition, inputProps, puppeteerInstance: browser, outputLocation,
+      codec: 'h264', crf: 28, pixelFormat: 'yuv420p', scale: 0.5,
+      frameRange: [0, 89], concurrency: RENDER_CONCURRENCY, muted: true,
+      overwrite: true, logLevel: 'error',
+    });
+    console.log(`Rendered clip ${index + 1}/${samples.length}: ${filename} (640×360, 3s).`);
+  }
+  console.log(`MP4 clips: ${directory}`);
 }
 
 function sha256(data: Buffer | string): string {
@@ -327,6 +481,15 @@ function containsHotPinkPixel(buffer: Buffer): boolean {
   return false;
 }
 
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const lower = sorted[middle - 1];
+  const upper = sorted[middle];
+  return sorted.length % 2 === 0 && lower !== undefined && upper !== undefined ? (lower + upper) / 2 : sorted[middle] ?? 0;
+}
+
 function meanRgbDifference(firstBuffer: Buffer, secondBuffer: Buffer): number {
   const first = PNG.sync.read(firstBuffer);
   const second = PNG.sync.read(secondBuffer);
@@ -433,33 +596,43 @@ async function runCameraAudit(
     const okCount = engineRows.filter((row) => !row.isStatic && !row.hasEdgeGap).length;
     const average25to50 = tested === 0 ? 0 : engineRows.reduce((sum, row) => sum + row.mean25to50, 0) / tested;
     const average25to75 = tested === 0 ? 0 : engineRows.reduce((sum, row) => sum + row.mean25to75, 0) / tested;
+    const motionValues = engineRows.map((row) => row.mean25to75);
+    const minMotion = motionValues.length ? Math.min(...motionValues) : 0;
+    const medianMotion = median(motionValues);
+    const maxMotion = motionValues.length ? Math.max(...motionValues) : 0;
     if (tested > 0 && staticCount / tested > 0.1) failures.push(`${engine.id} ${staticCount}/${tested} STATIC`);
     if (tested > 0 && edgeGapCount / tested > 0.02) failures.push(`${engine.id} ${edgeGapCount}/${tested} EDGE-GAP`);
-    return {engineId: engine.id, tested, staticCount, edgeGapCount, okCount, average25to50, average25to75};
+    return {engineId: engine.id, tested, staticCount, edgeGapCount, okCount, average25to50, average25to75, minMotion, medianMotion, maxMotion};
   });
   const motionScores = new Map(summaries.map((summary) => [
     summary.engineId,
     `motion-score Δ25–50 ${(summary.average25to50 * 100).toFixed(2)}% · Δ25–75 ${(summary.average25to75 * 100).toFixed(2)}% | STATIC ${summary.staticCount}/${summary.tested} · EDGE-GAP ${summary.edgeGapCount}/${summary.tested}`,
   ]));
   const table = [
-    '| Engine | Tested | STATIC | EDGE-GAP | OK | Mean Δ25–50 | Mean Δ25–75 |',
-    '|---|---:|---:|---:|---:|---:|---:|',
-    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.average25to50 * 100).toFixed(2)}% | ${(row.average25to75 * 100).toFixed(2)}% |`),
+    '| Engine | n | STATIC | EDGE-GAP | OK | Δ25–75 min | median | max |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|',
+    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.minMotion * 100).toFixed(2)}% | ${(row.medianMotion * 100).toFixed(2)}% | ${(row.maxMotion * 100).toFixed(2)}% |`),
   ];
+  const lowestMedian = [...summaries].sort((a, b) => a.medianMotion - b.medianMotion).slice(0, 5);
   const markdown = [
     '# Camera motion and edge audit',
     '',
     `Compared ${perEngine} repeatable samples per engine (${rows.length} variants total) at 320×180. Seed: ${seed}.`,
-    `EDGE-GAP is any sampled pink pixel (#ff00ff) at 0, 10, …, 100%; an engine fails above 2%. STATIC is both whole-frame mean RGB differences (25↔50 and 25↔75) below ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}% of the full per-channel RGB range; the engine fails above 10%. A 1.2% threshold is a real, measurable shift across the image rather than a color-only speck; this threshold is fixed before scoring and is not relaxed to pass. OK means neither STATIC nor EDGE-GAP; STATIC and EDGE-GAP can overlap.`,
+    `EDGE-GAP is any sampled pink pixel (#ff00ff) at 0, 10, …, 100%; an engine fails above 2%. STATIC is both whole-frame mean RGB differences (25↔50 and 25↔75) below ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}% of the full per-channel RGB range; the engine fails above 10%. OK means neither STATIC nor EDGE-GAP; the categories can overlap. Motion score is each sample's measured whole-frame mean RGB difference from 25% to 75%; the table reports its per-engine min, median, and max.`,
     '',
     ...table,
+    '',
+    '## Five lowest median motion scores',
+    '',
+    ...lowestMedian.map((row) => `- ${row.engineId}: ${(row.medianMotion * 100).toFixed(2)}% median Δ25–75`),
     '',
   ].join('\n');
   console.log('\nCAMERA MOTION / EDGE AUDIT');
   console.log(`STATIC threshold: both mean RGB differences < ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}%. EDGE-GAP threshold: any #ff00ff pixel in the 11 evenly spaced edge frames. Fail limits: >10% STATIC or >2% EDGE-GAP per engine.`);
-  console.log('| Engine | Tested | STATIC | EDGE-GAP | OK |');
-  console.log('|---|---:|---:|---:|---:|');
-  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} |`);
+  console.log('| Engine | Tested | STATIC | EDGE-GAP | OK | Δ25–75 min | median | max |');
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|');
+  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.minMotion * 100).toFixed(2)}% | ${(row.medianMotion * 100).toFixed(2)}% | ${(row.maxMotion * 100).toFixed(2)}% |`);
+  console.log('Lowest five median camera motion scores: ' + lowestMedian.map((row) => `${row.engineId} ${(row.medianMotion * 100).toFixed(2)}%`).join(' · '));
   return {markdown, failedEngines: failures, motionScores};
 }
 
@@ -529,6 +702,7 @@ async function runCategoryPixelAudit(
     });
   }
   const measurementsByVariant = new Map<number, PixelDifferenceMeasurement[]>();
+  const motionImagesByVariant = new Map<number, Map<number, Buffer>>();
   const estimatedSeconds = Math.ceil(frames.length * ESTIMATED_SECONDS_PER_FRAME_PER_WORKER / RENDER_CONCURRENCY + 30);
   console.log(`Pixel audit sample: ${perEngine} per engine × ${listEngines(category).length} engines = ${variants.length} variants / ${frames.length} stills, seed="${seed}", size=480×270, frames=${config.progressFrames.join('/')}.`);
   console.log(`Estimated pixel-audit time: about ${Math.ceil(estimatedSeconds / 60)} minutes (estimate assumes ${ESTIMATED_SECONDS_PER_FRAME_PER_WORKER}s/frame/worker, ${RENDER_CONCURRENCY}-way concurrency from ${os.cpus().length} detected cores, plus 30s setup; actual runtime depends on the runner).`);
@@ -552,6 +726,9 @@ async function runCategoryPixelAudit(
       const variantMeasurements = measurementsByVariant.get(sample.frame) ?? [];
       variantMeasurements[progressIndex] = metrics;
       measurementsByVariant.set(sample.frame, variantMeasurements);
+      const variantImages = motionImagesByVariant.get(sample.frame) ?? new Map<number, Buffer>();
+      variantImages.set(config.progressFrames[progressIndex] ?? 0, buffer);
+      motionImagesByVariant.set(sample.frame, variantImages);
     },
     onFrameUpdate: (framesRendered) => {
       if (framesRendered % 1000 === 0 || framesRendered === frames.length) {
@@ -576,14 +753,54 @@ async function runCategoryPixelAudit(
   }
 
   const report = makePixelAuditReport(category, rows, seed, perEngine);
+  const temporalByEngine = new Map<string, number[]>();
+  for (const sample of variants) {
+    const images = motionImagesByVariant.get(sample.frame);
+    const at25 = images?.get(25);
+    const at75 = images?.get(75);
+    if (!at25 || !at75) throw new Error(`Missing 25/75 temporal images for ${sample.variant.id}.`);
+    const values = temporalByEngine.get(sample.variant.engineId) ?? [];
+    values.push(meanRgbDifference(at25, at75));
+    temporalByEngine.set(sample.variant.engineId, values);
+  }
+  const temporalSummaries = listEngines(category).map((engine) => {
+    const values = temporalByEngine.get(engine.id) ?? [];
+    return {
+      engineId: engine.id,
+      min: values.length ? Math.min(...values) : 0,
+      median: median(values),
+      max: values.length ? Math.max(...values) : 0,
+    };
+  });
+  const lowestMedian = [...temporalSummaries].sort((a, b) => a.median - b.median).slice(0, 5);
+  const temporalMarkdown = [
+    '',
+    '## Measured temporal difference (diagnostic only; does not change visibility pass/fail)',
+    '',
+    'For each seeded variant, Δ25–75 is the whole-frame mean absolute RGB difference normalized by the full channel range; min/median/max are across that engine’s samples.',
+    '',
+    '| Engine | Δ25–75 min | median | max |',
+    '|---|---:|---:|---:|',
+    ...temporalSummaries.map((row) => `| ${row.engineId} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`),
+    '',
+    '### Five lowest median temporal differences',
+    '',
+    ...lowestMedian.map((row) => `- ${row.engineId}: ${(row.median * 100).toFixed(2)}% median Δ25–75`),
+    '',
+  ].join('\n');
+  const markdown = `${report.markdown}${temporalMarkdown}`;
   console.log(`\n${category.toUpperCase()} PIXEL AUDIT — each variant tested at 25%, 50%, and 75%`);
   console.log(`VISIBLE if mean difference ≥ ${(config.meanDifferenceVisible * 100).toFixed(2)}% OR at least ${config.minimumChangedBlocks} ${config.localBlockSize}×${config.localBlockSize} blocks each change ≥ ${(config.changedPixelSharePerBlock * 100).toFixed(0)}% of pixels by ≥ ${(config.changedPixelDifference * 100).toFixed(0)}%; TOO STRONG if > ${(config.tooStrongFrameShare * 100).toFixed(0)}% of the frame changes by ≥ ${(config.tooStrongPixelDifference * 100).toFixed(0)}%.`);
   console.log('| Engine | Tested | Visible | Invisible | Too strong | OK |');
   console.log('|---|---:|---:|---:|---:|---:|');
   const summaryRows = report.markdown.split('\n').filter((line) => line.startsWith('| ') && !line.includes('Engine |') && !line.startsWith('|---'));
   summaryRows.forEach((line) => console.log(line));
+  console.log('| Engine | Δ25–75 min | median | max |');
+  console.log('|---|---:|---:|---:|');
+  for (const row of temporalSummaries) console.log(`| ${row.engineId} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  console.log('Lowest five median temporal differences: ' + lowestMedian.map((row) => `${row.engineId} ${(row.median * 100).toFixed(2)}%`).join(' · '));
   console.log(`Pixel-audited ${rows.length} seeded variants at all ${progressCount} progress points (${frames.length} total stills).`);
-  return {rows, markdown: report.markdown, failedEngines: report.failedEngines, visibleScores: report.visibleScores};
+  return {rows, markdown, failedEngines: report.failedEngines, visibleScores: report.visibleScores};
 }
 
 async function checkBrowserFonts(browser: Awaited<ReturnType<typeof openBrowser>>): Promise<{devanagari: boolean; latin: boolean}> {
@@ -730,23 +947,34 @@ async function runTextTest(
 async function main(): Promise<void> {
   await rm(resolve('out'), {recursive: true, force: true});
   await mkdir(resolve('out'), {recursive: true});
-  const {category, count, seed, auditPerEngine, mode} = readArguments(process.argv.slice(2));
+  const {category, count, seed, auditPerEngine, mode, engineName, clipsPerEngine} = readArguments(process.argv.slice(2));
   const categoryCount = countVariants(category);
-  const previewPoints = category === 'camera' ? CAMERA_CONTACT_POINTS : PROGRESS_POINTS;
-  if (categoryCount === 0) {
-    throw new Error(`Category "${category}" has no registered variants yet.`);
-  }
-  const variants = category === 'overlays' || category === 'motion' || category === 'camera'
-    ? listEngines(category).map((engine) => {
-        const total = countEngineVariants(engine);
-        const index = Math.floor(createRng(`${seed}:${engine.id}`)() * total);
-        return buildVariant(engine, index);
-      })
-    : sampleUnique(listVariants(category), count, seed);
-  const tileDir = resolve('out/preview/tiles');
-  await mkdir(tileDir, {recursive: true});
+  if (categoryCount === 0) throw new Error(`Category "${category}" has no registered variants yet.`);
+  if (mode === 'text-test' && engineName) throw new Error('--engine cannot be combined with --mode text-test.');
 
-  console.log(`Bundling Remotion entry for ${category} preview...`);
+  let contactVariants: Variant[] = [];
+  let engineSamples: EngineSample[] = [];
+  if (mode === 'contact') {
+    contactVariants = category === 'overlays' || category === 'motion' || category === 'camera'
+      ? listEngines(category).map((engine) => {
+          const total = countEngineVariants(engine);
+          const index = Math.floor(createRng(`${seed}:${engine.id}`)() * total);
+          return buildVariant(engine, index);
+        })
+      : sampleUnique(listVariants(category), count, seed);
+  } else if (mode === 'pages' || mode === 'clips') {
+    const selectedEngines = selectCategoryEngines(category, engineName);
+    const perEngine = mode === 'pages' ? (engineName ? 6 : 1) : clipsPerEngine;
+    engineSamples = chooseEngineSamples(category, selectedEngines, perEngine, seed);
+  }
+
+  if (mode === 'clips') {
+    const totalFrames = engineSamples.length * 90;
+    const estimatedSeconds = Math.ceil(totalFrames * ESTIMATED_SECONDS_PER_FRAME_PER_WORKER / RENDER_CONCURRENCY + engineSamples.length * 1.5 + 30);
+    console.log(`Estimated clip render time: about ${Math.ceil(estimatedSeconds / 60)} minutes for ${engineSamples.length} clips at 640×360/30 fps using ${RENDER_CONCURRENCY}-way renderer concurrency (estimate ${ESTIMATED_SECONDS_PER_FRAME_PER_WORKER}s/frame/worker; actual runtime depends on runner).`);
+  }
+
+  console.log(`Bundling Remotion entry for ${category} ${mode} preview...`);
   const serveUrl = await bundle({entryPoint: resolve('src/index.ts')});
   const browser = await openBrowser('chrome', {logLevel: 'error'});
   const renderedTiles: RenderedTile[] = [];
@@ -763,73 +991,40 @@ async function main(): Promise<void> {
       await runTextTest(serveUrl, browser, seed);
       return;
     }
-    for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
-      const variant = variants[variantIndex];
-      if (!variant) {
-        throw new Error(`Missing variant at selected index ${variantIndex}`);
-      }
-      const inputProps = {category, variantId: variant.id, showOverlay: true};
-      const composition = await selectComposition({
-        serveUrl,
-        id: 'FXPreview',
-        inputProps,
-        puppeteerInstance: browser,
-        logLevel: 'error',
-      });
-      const resolvedVariantId = composition.props.variantId;
-      const resolvedCategory = composition.props.category;
-      if (resolvedVariantId !== variant.id || resolvedCategory !== category) {
-        throw new Error(
-          `Preview props mismatch: selected ${category}/${variant.id}, composition resolved ${String(resolvedCategory)}/${String(resolvedVariantId)}`,
-        );
-      }
 
-      const thumbnails: Thumbnail[] = [];
-      const outputByFrame = new Map<number, string>();
-      for (const point of previewPoints) {
-        outputByFrame.set(
-          point.frame,
-          resolve(tileDir, `${String(variantIndex + 1).padStart(3, '0')}-${variant.id}-${point.label.replace('%', '')}.jpg`),
-        );
+    if (mode === 'contact') {
+      const previewPoints = category === 'camera' ? CAMERA_CONTACT_POINTS : PROGRESS_POINTS;
+      const tileDir = resolve('out/preview/tiles');
+      await mkdir(tileDir, {recursive: true});
+      for (let variantIndex = 0; variantIndex < contactVariants.length; variantIndex++) {
+        const variant = contactVariants[variantIndex];
+        if (!variant) throw new Error(`Missing variant at selected index ${variantIndex}`);
+        const stills = await renderVariantStills(serveUrl, browser, category, variant, previewPoints, 88);
+        const thumbnails: Thumbnail[] = [];
+        for (const [pointIndex, still] of stills.entries()) {
+          const point = previewPoints[pointIndex];
+          if (!point) throw new Error(`Missing contact point ${pointIndex}.`);
+          const output = resolve(tileDir, `${String(variantIndex + 1).padStart(3, '0')}-${variant.id}-${point.label.replace('%', '')}.jpg`);
+          await writeFile(output, still.buffer);
+          const hash = sha256(still.buffer);
+          stillHashes.add(hash);
+          thumbnails.push({label: still.label, base64: still.buffer.toString('base64'), hash});
+        }
+        const tileHash = sha256(thumbnails.map((thumbnail) => thumbnail.hash).join(':'));
+        tileHashes.add(tileHash);
+        renderedTiles.push({variant, thumbnails, hash: tileHash});
+        if ((variantIndex + 1) % 100 === 0 || variantIndex + 1 === contactVariants.length) {
+          console.log(`Rendered ${variantIndex + 1}/${contactVariants.length}: ${variant.id} at ${previewPoints.map((point) => point.label).join(', ')}`);
+        }
       }
-      const stillBuffers = new Map<number, Buffer>();
-      await renderFrames({
-        serveUrl,
-        composition,
-        inputProps,
-        puppeteerInstance: browser,
-        outputDir: null,
-        frames: previewPoints.map((point) => point.frame),
-        imageFormat: 'jpeg',
-        jpegQuality: 88,
-        concurrency: RENDER_CONCURRENCY,
-        logLevel: 'error',
-        onFrameBuffer: (buffer, frame) => {
-          if (!outputByFrame.has(frame)) throw new Error(`Unexpected contact-sheet frame ${frame}.`);
-          stillBuffers.set(frame, buffer);
-        },
-        onFrameUpdate: () => undefined,
-        onStart: () => undefined,
-      });
-      for (const point of previewPoints) {
-        const image = stillBuffers.get(point.frame);
-        const output = outputByFrame.get(point.frame);
-        if (!image || !output) throw new Error(`Missing rendered contact-sheet still at frame ${point.frame}.`);
-        await writeFile(output, image);
-        const hash = sha256(image);
-        stillHashes.add(hash);
-        thumbnails.push({label: point.label, base64: image.toString('base64'), hash});
-      }
-
-      const tileHash = sha256(thumbnails.map((thumbnail) => thumbnail.hash).join(':'));
-      tileHashes.add(tileHash);
-      renderedTiles.push({variant, thumbnails, hash: tileHash});
-      if ((variantIndex + 1) % 100 === 0 || variantIndex + 1 === variants.length) {
-        console.log(`Rendered ${variantIndex + 1}/${variants.length}: ${variant.id} at ${previewPoints.map((point) => point.label).join(', ')}`);
-      }
+      await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
+      console.log(`Contact sheet: ${sheetPath}`);
+    } else if (mode === 'pages') {
+      await renderPhonePages(serveUrl, browser, category, seed, engineSamples, Boolean(engineName));
+    } else if (mode === 'clips') {
+      await renderEngineClips(serveUrl, browser, category, engineSamples);
     }
-    await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
-    console.log(`Contact sheet: ${sheetPath}`);
+
     if (category === 'camera') {
       const audit = await runCameraAudit(serveUrl, browser, seed, auditPerEngine);
       pixelReport = audit.markdown;
@@ -845,28 +1040,34 @@ async function main(): Promise<void> {
     await browser.close({silent: true});
   }
 
-  const uniqueTileCount = tileHashes.size;
-  const duplicateTileCount = renderedTiles.length - uniqueTileCount;
-  const duplicateTileRate = renderedTiles.length === 0 ? 0 : duplicateTileCount / renderedTiles.length;
-  const uniqueStillCount = stillHashes.size;
-  console.log(`Unique images: ${uniqueStillCount} / ${renderedTiles.length * previewPoints.length} rendered stills.`);
-  console.log(`Unique tiles: ${uniqueTileCount} / ${renderedTiles.length}; identical tiles: ${duplicateTileCount}.`);
+  if (mode === 'contact') {
+    const uniqueTileCount = tileHashes.size;
+    const duplicateTileCount = renderedTiles.length - uniqueTileCount;
+    const duplicateTileRate = renderedTiles.length === 0 ? 0 : duplicateTileCount / renderedTiles.length;
+    const uniqueStillCount = stillHashes.size;
+    const previewPoints = category === 'camera' ? CAMERA_CONTACT_POINTS : PROGRESS_POINTS;
+    console.log(`Unique images: ${uniqueStillCount} / ${renderedTiles.length * previewPoints.length} rendered stills.`);
+    console.log(`Unique tiles: ${uniqueTileCount} / ${renderedTiles.length}; identical tiles: ${duplicateTileCount}.`);
+    if (duplicateTileRate > 0.25) {
+      throw new Error(`Preview self-check failed: ${duplicateTileCount}/${renderedTiles.length} tiles are identical (${(duplicateTileRate * 100).toFixed(1)}%, limit 25%).`);
+    }
+  }
 
   if (pixelReport) {
     const reportPath = resolve(`out/${category}-pixel-audit.md`);
     await writeFile(reportPath, pixelReport, 'utf8');
     console.log(`Pixel audit report: ${reportPath}`);
-    if (pixelVisibleScores) {
+    const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+    if (summaryPath) {
+      await appendFile(summaryPath, `\n${pixelReport}\n`, 'utf8');
+      console.log(`Appended ${category} audit tables to the GitHub Actions run Summary.`);
+    }
+    if (mode === 'contact' && pixelVisibleScores) {
       await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category, pixelVisibleScores), 'utf8');
       console.log(`Updated contact sheet with per-engine ${category === 'camera' ? 'motion' : 'visibility'} scores: ${sheetPath}`);
     }
   }
-  console.log(`Variants: ${renderedTiles.length}; category=${category}; seed=${seed}; duration=${PREVIEW_DURATION} frames.`);
-  if (duplicateTileRate > 0.25) {
-    throw new Error(
-      `Preview self-check failed: ${duplicateTileCount}/${renderedTiles.length} tiles are identical (${(duplicateTileRate * 100).toFixed(1)}%, limit 25%).`,
-    );
-  }
+  console.log(`Preview complete: category=${category}; mode=${mode}; seed=${seed}; engines=${mode === 'contact' ? renderedTiles.length : engineSamples.length}.`);
   if (pixelFailures.length > 0) {
     const failureSummary = category === 'camera'
       ? 'STATIC exceeds 10% or EDGE-GAP exceeds 2%'

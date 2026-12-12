@@ -6,6 +6,8 @@ import {FXPreview} from './FXPreview';
 import {OverlayPixelAudit} from './OverlayPixelAudit';
 import {MotionPixelAudit} from './MotionPixelAudit';
 import {CameraPixelAudit, CAMERA_AUDIT_PROGRESS_FRAMES} from './CameraPixelAudit';
+import {PreviewPage} from './PreviewPage';
+import type {PreviewPageProps} from './PreviewPage';
 import {countVariants} from './fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from './fx/overlays/auditConfig';
 
@@ -28,6 +30,15 @@ export const Root: React.FC = () => {
         width={1280}
         height={720}
         defaultProps={{category: 'transitions', variantId: 'fade-00000'}}
+      />
+      <Composition
+        id="FXPreviewPage"
+        component={PreviewPage}
+        durationInFrames={1}
+        fps={30}
+        width={1080}
+        height={920}
+        defaultProps={{engineName: '', variantId: '', paramsText: '', frames: []} satisfies PreviewPageProps}
       />
       <Composition
         id="OverlayPixelAudit"
