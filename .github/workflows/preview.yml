@@ -1,0 +1,57 @@
+# .github/workflows/preview.yml — Manually render a seeded transition contact sheet.
+# Run from Actions -> Preview FX variants; download the contact-sheet artifact.
+name: Preview FX variants
+
+on:
+  workflow_dispatch:
+    inputs:
+      category:
+        description: FX category to preview
+        required: true
+        default: transitions
+        type: choice
+        options:
+          - transitions
+          - masks
+          - overlays
+          - motion
+          - templates
+      count:
+        description: Number of unique variants (default 24)
+        required: true
+        default: '24'
+        type: string
+      seed:
+        description: Seed for repeatable random selection
+        required: true
+        default: '1'
+        type: string
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npm run build
+
+      - name: Render contact sheet
+        run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}"
+
+      - name: Upload contact sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: contact-sheet
+          path: out/contact-sheet.svg
+          if-no-files-found: error

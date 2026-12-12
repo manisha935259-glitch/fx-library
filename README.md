@@ -74,6 +74,16 @@ console.log(listVariants('transitions').length); // same as countVariants
 - `src/fx/transitions/fade.tsx` — sample engine: 10 easings × 8 colours ×
   5 blur steps = 400 variants (`fade-00000` … `fade-00399`)
 
+## Part 2.5 preview workflow
+
+The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders unique variants at the halfway frame and uploads a four-column labelled SVG contact sheet as the `contact-sheet` artifact. Run it from the repository's Actions tab. From a Node environment, run:
+
+```bash
+npm run preview -- --category transitions --count 24 --seed 1
+```
+
+The individual stills are generated under `out/preview/tiles/`; the finished contact sheet is `out/contact-sheet.svg`. `TransitionPreview` uses two bright, distinctly coloured scenes with large A/B lettering and geometric shapes. `TestStill` is also a bright, non-blank shapes-and-title composition.
+
 ## Part 2 transition engines
 
 The transition category currently contains **31 engines** and **56,512 indexed variants**. Each incoming-scene transition accepts `frame`, `durationInFrames`, `width`, `height`, `children` (the incoming scene), and optional `from` (the outgoing scene). Engines are registered when `src/fx/index.ts` is imported.
