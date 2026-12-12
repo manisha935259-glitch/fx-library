@@ -9,6 +9,7 @@ import {spinEngine} from './transitions/spin';
 import {wipeEngine} from './transitions/wipe';
 import {wipeCircleEngine} from './transitions/wipeCircle';
 import {specialTransitionEngines} from './transitions/special';
+import {maskEngines} from './masks';
 
 registerEngine(fadeEngine);
 registerEngine(slideEngine);
@@ -20,8 +21,11 @@ registerEngine(wipeCircleEngine);
 for (const engine of specialTransitionEngines) {
   registerEngine(engine);
 }
+for (const engine of maskEngines) {
+  registerEngine(engine);
+}
 
-export const FX_LIBRARY_VERSION = '0.2.0-part2';
+export const FX_LIBRARY_VERSION = '0.3.0-part3';
 
 export {CATEGORIES} from './core/types';
 export type {Category, Engine, EngineRenderProps, ParamDef, ParamValue, Params, Variant} from './core/types';
@@ -62,3 +66,5 @@ export {wipeCircleEngine} from './transitions/wipeCircle';
 export type {WipeCircleParams} from './transitions/wipeCircle';
 export {specialTransitionEngines, SPECIAL_TRANSITION_ENGINE_COUNT} from './transitions/special';
 export type {SpecialTransitionParams} from './transitions/special';
+export {maskEngines, MASK_ENGINE_COUNT} from './masks';
+export type {MaskParams} from './masks';

@@ -4,8 +4,8 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 2 done** — core registry + 31 transition engines and 56,512 variants.
-> Parts 3–7 add masks, overlays, motion graphics, templates, preview workflow, and catalog.
+> Status: **Part 3 done** — 31 transition engines and 22 distinct mask engines; mask preview supported.
+> Parts 4–7 add overlays, motion graphics, templates, and the catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -22,7 +22,7 @@ npm run dev        # open Remotion Studio in the browser
 ```
 src/fx/core/        types, seeded random, easing, registry, pick()   (Part 1)
 src/fx/transitions/ 31 transition engines + params                     (Part 2)
-src/fx/masks/       mask engines + params                             (Part 3)
+src/fx/masks/       22 distinct CSS mask engines + params              (Part 3)
 src/fx/overlays/    overlay engines + params                          (Part 4)
 src/fx/motion/      counters, lower thirds, titles, arrows, timelines (Part 5)
 src/fx/templates/   full scene templates combining the above          (Part 6)
@@ -82,7 +82,7 @@ The manual GitHub Actions workflow **Preview FX variants** accepts a category, c
 npm run preview -- --category transitions --count 24 --seed 1
 ```
 
-The individual stills are generated under `out/preview/tiles/`; the finished contact sheet is `out/contact-sheet.svg`. `TransitionPreview` uses two bright, distinctly coloured scenes with large A/B lettering and geometric shapes. `TestStill` is also a bright, non-blank shapes-and-title composition.
+The individual stills are generated under `out/preview/tiles/`; the finished contact sheet is `out/contact-sheet.svg`. `FXPreview` accepts a category and variant ID, uses two bright full-frame scenes with large A/B lettering and geometric shapes, and works for masks as well as transitions. The workflow already offers all five categories for later parts. `TestStill` is also a bright, non-blank shapes-and-title composition.
 
 ## Part 2 transition engines
 
@@ -100,11 +100,13 @@ console.log(countVariants('transitions')); // 56512
 
 Transition families include slide, push, zoom, spin, directional and circle wipes, diamond/diagonal/iris reveals, shutters/blinds, split/cross/clock/shape wipes, flips, rotation, and directional movement. They use React/CSS transforms, clipping and filters—no downloaded media or per-pixel loops.
 
-## Part 0 test composition
+## Part 3 masks
 
-`TestStill` (1280×720, 30 frames) renders a dark background, a sliding bar,
-and the title "FX Library — Part 0 — setup OK". It proves the pipeline works
-before any engines are added.
+The masks category contains **22 separate mask engines** and **88,000 indexed variants**. Each engine reveals Scene B over Scene A with a different shape or moving pattern (circle, ellipse, star, heart, diagonal, checkerboard, slats, wave, spiral, fan, and others). Every mask supports easing, direction, anchor, scale, and edge softness parameters. Run the existing seeded preview workflow with `--category masks` to render all 3 progress points per tile.
+
+## Test still composition
+
+`TestStill` (1280×720, 30 frames) displays a bright gradient background, visible text, and several geometric shapes.
 
 ```bash
 npm run still   # -> out/test-still.png
