@@ -138,18 +138,19 @@ async function main(): Promise<void> {
       if (!variant) {
         throw new Error(`Missing variant at selected index ${variantIndex}`);
       }
-      const inputProps = {variantId: variant.id};
+      const inputProps = {category, variantId: variant.id};
       const composition = await selectComposition({
         serveUrl,
-        id: 'TransitionPreview',
+        id: 'FXPreview',
         inputProps,
         puppeteerInstance: browser,
         logLevel: 'error',
       });
       const resolvedVariantId = composition.props.variantId;
-      if (resolvedVariantId !== variant.id) {
+      const resolvedCategory = composition.props.category;
+      if (resolvedVariantId !== variant.id || resolvedCategory !== category) {
         throw new Error(
-          `Variant props mismatch: selected ${variant.id}, composition resolved ${String(resolvedVariantId)}`,
+          `Preview props mismatch: selected ${category}/${variant.id}, composition resolved ${String(resolvedCategory)}/${String(resolvedVariantId)}`,
         );
       }
 

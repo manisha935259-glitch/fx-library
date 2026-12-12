@@ -2,7 +2,7 @@
 import React from 'react';
 import {Composition} from 'remotion';
 import {TestStill} from './TestStill';
-import {TransitionPreview} from './TransitionPreview';
+import {FXPreview} from './FXPreview';
 
 export const Root: React.FC = () => {
   return (
@@ -16,13 +16,13 @@ export const Root: React.FC = () => {
         height={720}
       />
       <Composition
-        id="TransitionPreview"
-        component={TransitionPreview}
+        id="FXPreview"
+        component={FXPreview}
         durationInFrames={101}
         fps={30}
         width={1280}
         height={720}
-        defaultProps={{variantId: 'fade-00000'}}
+        defaultProps={{category: 'transitions', variantId: 'fade-00000'}}
       />
     </>
   );
