@@ -8,10 +8,13 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "still": "remotion still TestStill out/test-still.png",
-    "count": "tsx scripts/count.ts"
+    "count": "tsx scripts/count.ts",
+    "preview": "tsx scripts/preview.ts"
   },
   "dependencies": {
+    "@remotion/bundler": "4.0.549",
     "@remotion/cli": "4.0.549",
+    "@remotion/renderer": "4.0.549",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "remotion": "4.0.549"

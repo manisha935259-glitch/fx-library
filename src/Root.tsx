@@ -1,8 +1,8 @@
-// src/Root.tsx — Composition list: defines every renderable composition.
-// Part 0 has one test composition (TestStill). Later parts add preview compositions.
+// src/Root.tsx — Composition list for the test still and transition preview.
 import React from 'react';
 import {Composition} from 'remotion';
 import {TestStill} from './TestStill';
+import {TransitionPreview} from './TransitionPreview';
 
 export const Root: React.FC = () => {
   return (
@@ -14,6 +14,15 @@ export const Root: React.FC = () => {
         fps={30}
         width={1280}
         height={720}
+      />
+      <Composition
+        id="TransitionPreview"
+        component={TransitionPreview}
+        durationInFrames={31}
+        fps={30}
+        width={1280}
+        height={720}
+        defaultProps={{variantId: 'fade-00000'}}
       />
     </>
   );

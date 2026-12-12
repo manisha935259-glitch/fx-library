@@ -4,8 +4,8 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 0 done** — setup only. No engines yet. Parts 1–7 add the
-> core registry, engines, templates, preview workflow, and full docs.
+> Status: **Part 2 done** — core registry + 31 transition engines and 56,512 variants.
+> Parts 3–7 add masks, overlays, motion graphics, templates, preview workflow, and catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -21,7 +21,7 @@ npm run dev        # open Remotion Studio in the browser
 
 ```
 src/fx/core/        types, seeded random, easing, registry, pick()   (Part 1)
-src/fx/transitions/ transition engines + params                       (Part 2)
+src/fx/transitions/ 31 transition engines + params                     (Part 2)
 src/fx/masks/       mask engines + params                             (Part 3)
 src/fx/overlays/    overlay engines + params                          (Part 4)
 src/fx/motion/      counters, lower thirds, titles, arrows, timelines (Part 5)
@@ -45,6 +45,60 @@ catalog/            catalog.json (generated, Part 7)
 - Seeded random is deterministic: same seed = same result.
 - `npm run count` prints variants per category and in total. This is how we
   check we reach lakhs (100,000+).
+
+## Core API (Part 1)
+
+```ts
+import {getVariant, pickVariant, listVariants, countVariants} from './src/fx/index';
+
+// One exact variant by id — always the same params:
+const v = getVariant('fade-00123');
+console.log(v.id, v.params); // fade-00123 {easing: ..., color: ..., blur: ...}
+
+// One random variant from a category — same seed always picks the same one:
+const a = pickVariant('transitions', 'my-seed');
+const b = pickVariant('transitions', 'my-seed');
+console.log(a.id === b.id); // true
+
+// Counts:
+console.log(countVariants('transitions')); // 56512 (31 engines in Part 2)
+console.log(listVariants('transitions').length); // same as countVariants
+```
+
+- `src/fx/core/types.ts` — `Category`, `ParamDef`, `Engine`, `Variant`
+- `src/fx/core/random.ts` — `createRng(seed)`, `hashSeed`, `randomInt`, `pickOne`
+- `src/fx/core/easing.ts` — 31 easings + `applyEasing(name, t)`
+- `src/fx/core/registry.ts` — `registerEngine`, `getVariant`, `pickVariant`,
+  `listVariants`, `countVariants`, `countTotalVariants`, mixed-radix
+  `decodeVariantIndex` / `encodeVariantIndex`
+- `src/fx/transitions/fade.tsx` — sample engine: 10 easings × 8 colours ×
+  5 blur steps = 400 variants (`fade-00000` … `fade-00399`)
+
+## Part 2.5 preview workflow
+
+The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders unique variants at the halfway frame and uploads a four-column labelled SVG contact sheet as the `contact-sheet` artifact. Run it from the repository's Actions tab. From a Node environment, run:
+
+```bash
+npm run preview -- --category transitions --count 24 --seed 1
+```
+
+The individual stills are generated under `out/preview/tiles/`; the finished contact sheet is `out/contact-sheet.svg`. `TransitionPreview` uses two bright, distinctly coloured scenes with large A/B lettering and geometric shapes. `TestStill` is also a bright, non-blank shapes-and-title composition.
+
+## Part 2 transition engines
+
+The transition category currently contains **31 engines** and **56,512 indexed variants**. Each incoming-scene transition accepts `frame`, `durationInFrames`, `width`, `height`, `children` (the incoming scene), and optional `from` (the outgoing scene). Engines are registered when `src/fx/index.ts` is imported.
+
+```ts
+import {getVariant, getEngine, countVariants} from './src/fx/index';
+
+const variant = getVariant('diamondWipe-00042');
+const engine = getEngine(variant.engineId);
+console.log(countVariants('transitions')); // 56512
+// Render it with: engine?.render({params: variant.params, frame: 12,
+//   durationInFrames: 30, width: 1280, height: 720, children: nextScene, from: currentScene})
+```
+
+Transition families include slide, push, zoom, spin, directional and circle wipes, diamond/diagonal/iris reveals, shutters/blinds, split/cross/clock/shape wipes, flips, rotation, and directional movement. They use React/CSS transforms, clipping and filters—no downloaded media or per-pixel loops.
 
 ## Part 0 test composition
 
