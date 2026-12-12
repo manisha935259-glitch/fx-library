@@ -250,7 +250,7 @@ function renderCamera(
       data-camera-coverage-margin={coverageMargin.toFixed(4)}
       data-camera-required-scale={requiredScale.toFixed(4)}
       data-camera-scale={safeScale.toFixed(4)}
-      style={{backgroundColor: '#090f1d', overflow: 'hidden', isolation: 'isolate'}}
+      style={{backgroundColor: 'transparent', overflow: 'hidden', isolation: 'isolate'}}
     >
       {mode === 'parallaxLayers' ? layers.map((layer, index) => (
         <div key={`layer-${index}`} style={{...commonImageStyle, clipPath: layer.clip, opacity: layer.opacity, transform: `perspective(${params.perspective}px) translate3d(${translateX + layer.x}px, ${translateY + layer.y}px, 0) rotateX(${rotateX}deg) rotateY(${rotateY}deg) rotateZ(${rotateZ}deg) scale(${safeScale})`}}>{children}</div>

@@ -6,6 +6,10 @@ name: Render test still
 on:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   still:
     runs-on: ubuntu-latest

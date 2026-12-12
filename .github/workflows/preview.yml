@@ -1,32 +1,25 @@
-# .github/workflows/preview.yml — Render seeded FX contact sheets and sampled overlay/motion PNG pixel audits.
-# Reports and contact sheets are uploaded even when an audit threshold fails.
+# .github/workflows/preview.yml — Render compact sheets, phone-readable pages, or short FX clips.
 name: Preview FX variants
 
 on:
   workflow_dispatch:
     inputs:
       category:
-        description: FX category to preview (overlays, motion, and camera receive sampled PNG pixel audits)
+        description: Registered FX category (the current registry is validated by the preview script)
         required: true
         default: transitions
-        type: choice
-        options:
-          - transitions
-          - masks
-          - overlays
-          - motion
-          - camera
-          - templates
+        type: string
       mode:
-        description: Contact sheets or the full motion/camera text-rendering suite
+        description: Compact contact sheet, phone-readable PNG pages, or MP4 clips
         required: true
-        default: contact
+        default: pages
         type: choice
         options:
           - contact
-          - text-test
+          - pages
+          - clips
       count:
-        description: Number of unique preview variants (default 24)
+        description: Number of unique variants for compact contact sheets (default 24)
         required: true
         default: '24'
         type: string
@@ -35,11 +28,24 @@ on:
         required: true
         default: '60'
         type: string
+      clips_per_engine:
+        description: MP4 clips per engine (1–3; default 1)
+        required: true
+        default: 1
+        type: number
+      engine:
+        description: Optional engine display name or ID; pages mode renders six seeded variants
+        required: false
+        type: string
       seed:
-        description: Seed for repeatable preview and pixel-audit sampling
+        description: Seed for repeatable previews and pixel-audit sampling
         required: true
         default: '1'
         type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   preview:
@@ -48,6 +54,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Clean previous render outputs
+        run: rm -rf out && mkdir -p out
 
       - name: Install Latin and Devanagari system fonts
         run: |
@@ -76,29 +85,40 @@ jobs:
       - name: Check FX motion
         run: npm run check:motion
 
-      - name: Render contact sheet or motion text test
+      - name: Render selected category and mode
+        env:
+          CATEGORY: ${{ inputs.category }}
+          MODE: ${{ inputs.mode }}
+          COUNT: ${{ inputs.count }}
+          SEED: ${{ inputs.seed }}
+          ENGINE: ${{ inputs.engine }}
+          CLIPS_PER_ENGINE: ${{ inputs.clips_per_engine }}
+          AUDIT_PER_ENGINE: ${{ inputs.audit_per_engine }}
         run: |
-          if [[ "${{ inputs.mode }}" == "text-test" ]]; then
-            npm run preview -- --category motion --mode text-test --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
-          else
-            npm run preview -- --category "${{ inputs.category }}" --mode contact --count "${{ inputs.count }}" --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
-          fi
+          args=(--category "$CATEGORY" --mode "$MODE" --count "$COUNT" --seed "$SEED" --clips-per-engine "$CLIPS_PER_ENGINE" --audit-per-engine "$AUDIT_PER_ENGINE")
+          if [[ -n "$ENGINE" ]]; then args+=(--engine "$ENGINE"); fi
+          npm run preview -- "${args[@]}"
 
-      - name: Render overlay sheet and sampled overlay pixel-audit
-        if: inputs.mode == 'contact' && inputs.category != 'overlays'
-        run: |
-          cp out/contact-sheet.svg out/contact-sheet-selected.svg
-          npm run preview -- --category overlays --count 30 --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
-
-      - name: Upload preview and sampled pixel-audit reports
-        if: always()
+      - name: Upload compact contact sheet
+        if: always() && inputs.mode == 'contact'
         uses: actions/upload-artifact@v4
         with:
-          name: fx-preview-and-pixel-audits
-          path: |
-            out/contact-sheet*.svg
-            out/overlays-pixel-audit.md
-            out/motion-pixel-audit.md
-            out/camera-pixel-audit.md
-            out/text-test/
+          name: fx-${{ inputs.category }}-contact
+          path: out/contact-sheet.svg
+          if-no-files-found: ignore
+
+      - name: Upload phone-readable pages
+        if: always() && inputs.mode == 'pages'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx-${{ inputs.category }}-pages
+          path: out/pages/
+          if-no-files-found: ignore
+
+      - name: Upload MP4 clips
+        if: always() && inputs.mode == 'clips'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx-${{ inputs.category }}-clips
+          path: out/clips/
           if-no-files-found: ignore
