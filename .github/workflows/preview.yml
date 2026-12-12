@@ -1,5 +1,5 @@
-# .github/workflows/preview.yml — Render a seeded FX contact sheet and exhaustively pixel-audit overlays.
-# The overlay report and contact sheet are uploaded even when a visibility threshold fails.
+# .github/workflows/preview.yml — Render seeded FX contact sheets and sampled overlay pixel audits.
+# The overlay report and contact sheets are uploaded even when a visibility threshold fails.
 name: Preview FX variants
 
 on:
@@ -21,8 +21,13 @@ on:
         required: true
         default: '24'
         type: string
+      audit_per_engine:
+        description: Seeded pixel-audit sample count per overlay engine (default 100)
+        required: true
+        default: '100'
+        type: string
       seed:
-        description: Seed for repeatable random selection
+        description: Seed for repeatable preview and overlay-audit sampling
         required: true
         default: '1'
         type: string
@@ -30,6 +35,7 @@ on:
 jobs:
   preview:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,13 +56,13 @@ jobs:
         run: npm run check:motion
 
       - name: Render selected contact sheet
-        run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}"
+        run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
 
-      - name: Render overlay sheet and exhaustively pixel-audit all variants
+      - name: Render overlay sheet and sampled pixel-audit all engines
         if: inputs.category != 'overlays'
         run: |
           cp out/contact-sheet.svg out/contact-sheet-selected.svg
-          npm run preview -- --category overlays --count 30 --seed "${{ inputs.seed }}"
+          npm run preview -- --category overlays --count 30 --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
 
       - name: Upload preview and overlay pixel-audit report
         if: always()

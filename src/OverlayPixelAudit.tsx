@@ -1,4 +1,4 @@
-// src/OverlayPixelAudit.tsx — Sequentially renders every overlay variant for the real-pixel GitHub Actions audit.
+// src/OverlayPixelAudit.tsx — Maps indexed overlay variants to frames for seeded sampled pixel audits.
 import React from 'react';
 import {useCurrentFrame} from 'remotion';
 import {buildVariant, countEngineVariants, getEngine, listEngines} from './fx';

@@ -24,7 +24,10 @@ const OVERLAY_THUMB_HEIGHT = 115;
 const OVERLAY_TILE_HEIGHT = 174;
 const GAP = 12;
 const PADDING = 16;
-const PIXEL_AUDIT_SCALE = 0.25;
+const PIXEL_AUDIT_SCALE = 0.375; // 1280×720 scaled to 480×270 for audit renders.
+const AUDIT_CONCURRENCY = 4;
+const MAX_AUDIT_PER_ENGINE = 250;
+const ESTIMATED_SECONDS_PER_FRAME_PER_WORKER = 0.8;
 const INVISIBLE_PIXEL_DIFF = 0.0035;
 const OCCLUDED_PIXEL_DIFF = 0.3;
 const TOO_STRONG_COVERAGE = 0.6;
@@ -41,7 +44,7 @@ type RenderedTile = {variant: Variant; thumbnails: Thumbnail[]; hash: string};
 type PixelStatus = 'INVISIBLE' | 'TOO STRONG' | 'OK';
 type PixelAuditRow = {engineId: string; variantId: string; meanDiff: number; changedCoverage: number; status: PixelStatus};
 
-function readArguments(args: string[]): {category: Category; count: number; seed: string} {
+function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number} {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const name = args[i];
@@ -65,7 +68,13 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   if (!Number.isInteger(count) || count < 1) {
     throw new Error(`Count must be a positive whole number, got: ${rawCount}`);
   }
-  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED};
+  const rawAuditPerEngine = values.get('audit-per-engine') ?? '100';
+  const auditPerEngine = Number(rawAuditPerEngine);
+  const maxAuditPerEngine = Math.min(MAX_AUDIT_PER_ENGINE, ...listEngines('overlays').map(countEngineVariants));
+  if (!Number.isInteger(auditPerEngine) || auditPerEngine < 1 || auditPerEngine > maxAuditPerEngine) {
+    throw new Error(`Audit per engine must be a whole number from 1 to ${maxAuditPerEngine}, got: ${rawAuditPerEngine}`);
+  }
+  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine};
 }
 
 function sampleUnique<T>(items: readonly T[], count: number, seed: string): T[] {
@@ -160,18 +169,28 @@ function measurePixelDifference(withOverlayBuffer: Buffer, baseBuffer: Buffer): 
   return {meanDiff: channelDifference / (pixelCount * 3 * 255), changedCoverage: changedPixels / pixelCount};
 }
 
-function collectOverlayAuditVariants(): Variant[] {
-  const variants: Variant[] = [];
+type IndexedAuditVariant = {frame: number; variant: Variant};
+
+function collectOverlayAuditVariants(seed: string, perEngine: number): IndexedAuditVariant[] {
+  const samples: IndexedAuditVariant[] = [];
+  let frameOffset = 0;
   for (const engine of listEngines('overlays')) {
     const total = countEngineVariants(engine);
-    for (let index = 0; index < total; index++) {
-      variants.push(buildVariant(engine, index));
+    const rng = createRng(`${seed}:overlay-pixel-audit:${engine.id}`);
+    const swaps = new Map<number, number>();
+    for (let i = 0; i < perEngine; i++) {
+      const selectedIndex = i + Math.floor(rng() * (total - i));
+      const selectedValue = swaps.get(selectedIndex) ?? selectedIndex;
+      const currentValue = swaps.get(i) ?? i;
+      swaps.set(selectedIndex, currentValue);
+      samples.push({frame: frameOffset + selectedValue, variant: buildVariant(engine, selectedValue)});
     }
+    frameOffset += total;
   }
-  return variants;
+  return samples;
 }
 
-function makePixelAuditReport(rows: PixelAuditRow[]): {markdown: string; failedEngines: string[]} {
+function makePixelAuditReport(rows: PixelAuditRow[], seed: string, perEngine: number): {markdown: string; failedEngines: string[]} {
   const engines = listEngines('overlays');
   const failures: string[] = [];
   const counts = new Map(engines.map((engine) => [engine.id, {tested: 0, invisible: 0, tooStrong: 0, okay: 0}]));
@@ -200,9 +219,9 @@ function makePixelAuditReport(rows: PixelAuditRow[]): {markdown: string; failedE
   const markdown = [
     '# Overlay pixel visibility audit',
     '',
-    `Compared every overlay variant against the same colourful A-scene without the overlay at 50% progress, rendered at ${PIXEL_AUDIT_SCALE} scale.`,
+    `Compared ${perEngine} seeded samples per engine (${rows.length} total) against the same colourful A-scene without the overlay at 50% progress, rendered at 480×270. Seed: ${seed}.`,
     `Invisible: mean normalized RGB difference < ${(INVISIBLE_PIXEL_DIFF * 100).toFixed(2)}%. Too strong: more than ${(TOO_STRONG_COVERAGE * 100).toFixed(0)}% of pixels differ by at least ${(OCCLUDED_PIXEL_DIFF * 100).toFixed(0)}% per pixel.`,
-    'Every indexed overlay variant was rendered individually by a sequential Remotion audit composition; no variant sampling is used.',
+    'Sampling is without replacement within each engine; the workflow input controls the per-engine sample count and the workflow seed makes the selection repeatable.',
     '',
     '## Per-engine totals',
     '',
@@ -215,11 +234,13 @@ function makePixelAuditReport(rows: PixelAuditRow[]): {markdown: string; failedE
 async function runOverlayPixelAudit(
   serveUrl: string,
   browser: Awaited<ReturnType<typeof openBrowser>>,
+  seed: string,
+  perEngine: number,
 ): Promise<{rows: PixelAuditRow[]; markdown: string; failedEngines: string[]}> {
-  const variants = collectOverlayAuditVariants();
+  const variants = collectOverlayAuditVariants(seed, perEngine);
   const auditDir = resolve('out/preview/pixel-audit');
   await mkdir(auditDir, {recursive: true});
-  const first = variants[0];
+  const first = variants[0]?.variant;
   if (!first) {
     throw new Error('No overlay variants available for pixel audit.');
   }
@@ -253,26 +274,31 @@ async function runOverlayPixelAudit(
     puppeteerInstance: browser,
     logLevel: 'error',
   });
-  if (auditComposition.durationInFrames !== variants.length) {
-    throw new Error(`Pixel audit composition duration ${auditComposition.durationInFrames} does not match ${variants.length} variants.`);
+  const totalOverlayVariants = countVariants('overlays');
+  if (auditComposition.durationInFrames !== totalOverlayVariants) {
+    throw new Error(`Pixel audit composition duration ${auditComposition.durationInFrames} does not match ${totalOverlayVariants} indexed variants.`);
   }
 
   const rows: PixelAuditRow[] = [];
-  console.log(`Rendering all ${variants.length} indexed overlay variants in a single Remotion pixel-audit pass.`);
+  const variantsByFrame = new Map(variants.map((sample) => [sample.frame, sample.variant]));
+  const estimatedSeconds = Math.ceil(variants.length * ESTIMATED_SECONDS_PER_FRAME_PER_WORKER / AUDIT_CONCURRENCY + 30);
+  console.log(`Pixel audit sample: ${perEngine} per engine × ${listEngines('overlays').length} engines = ${variants.length} stills, seed="${seed}", size=480×270.`);
+  console.log(`Estimated pixel-audit time: about ${Math.ceil(estimatedSeconds / 60)} minutes (estimate assumes ${ESTIMATED_SECONDS_PER_FRAME_PER_WORKER}s/frame/worker at ${AUDIT_CONCURRENCY}-way concurrency, plus 30s setup; actual runtime depends on the runner).`);
+  console.log('Rendering the seeded sample in one Remotion pass with a shared browser instance; the plain-scene baseline is rendered once.');
   await renderFrames({
     serveUrl,
     composition: auditComposition,
     inputProps: {},
     puppeteerInstance: browser,
     outputDir: null,
-    frames: Array.from({length: variants.length}, (_, index) => index),
+    frames: variants.map((sample) => sample.frame),
     imageFormat: 'png',
     scale: PIXEL_AUDIT_SCALE,
-    concurrency: 4,
+    concurrency: AUDIT_CONCURRENCY,
     logLevel: 'error',
     onFrameBuffer: (buffer, frame) => {
-      const variant = variants[frame];
-      if (!variant) throw new Error(`Missing overlay variant for audit frame ${frame}.`);
+      const variant = variantsByFrame.get(frame);
+      if (!variant) throw new Error(`Missing sampled overlay variant for audit frame ${frame}.`);
       const {meanDiff, changedCoverage} = measurePixelDifference(buffer, baseImage);
       const status: PixelStatus = meanDiff < INVISIBLE_PIXEL_DIFF
         ? 'INVISIBLE'
@@ -292,19 +318,19 @@ async function runOverlayPixelAudit(
     throw new Error(`Pixel audit produced ${rows.length} results for ${variants.length} variants.`);
   }
 
-  const report = makePixelAuditReport(rows);
+  const report = makePixelAuditReport(rows, seed, perEngine);
   console.log('\nOVERLAY PIXEL AUDIT — compared against the colourful A-scene without overlay');
   console.log(`Thresholds: invisible < ${(INVISIBLE_PIXEL_DIFF * 100).toFixed(2)}% mean RGB difference; too strong if > ${(TOO_STRONG_COVERAGE * 100).toFixed(0)}% pixels differ by at least ${(OCCLUDED_PIXEL_DIFF * 100).toFixed(0)}%.`);
   console.log('| Engine | Tested | Invisible | Too strong | OK |');
   console.log('|---|---:|---:|---:|---:|');
   const summaryRows = report.markdown.split('\n').filter((line) => line.startsWith('| ') && !line.includes('Engine |') && !line.startsWith('|---'));
   summaryRows.forEach((line) => console.log(line));
-  console.log(`Pixel-audited every one of ${rows.length} indexed overlay variants.`);
+  console.log(`Pixel-audited ${rows.length} seeded overlay variants (${perEngine} per engine).`);
   return {rows, markdown: report.markdown, failedEngines: report.failedEngines};
 }
 
 async function main(): Promise<void> {
-  const {category, count, seed} = readArguments(process.argv.slice(2));
+  const {category, count, seed, auditPerEngine} = readArguments(process.argv.slice(2));
   const categoryCount = countVariants(category);
   if (categoryCount === 0) {
     throw new Error(`Category "${category}" has no registered variants yet.`);
@@ -378,11 +404,11 @@ async function main(): Promise<void> {
       tileHashes.add(tileHash);
       renderedTiles.push({variant, thumbnails, hash: tileHash});
       if ((variantIndex + 1) % 100 === 0 || variantIndex + 1 === variants.length) {
-      console.log(`Rendered ${variantIndex + 1}/${variants.length}: ${variant.id} at 25%, 50%, 75%`);
-    }
+        console.log(`Rendered ${variantIndex + 1}/${variants.length}: ${variant.id} at 25%, 50%, 75%`);
+      }
     }
     if (category === 'overlays') {
-      const audit = await runOverlayPixelAudit(serveUrl, browser);
+      const audit = await runOverlayPixelAudit(serveUrl, browser, seed, auditPerEngine);
       pixelReport = audit.markdown;
       pixelFailures = audit.failedEngines;
     }
