@@ -1,18 +1,15 @@
 // scripts/count.ts — Prints how many variants exist per category and in total.
-// Part 0: the registry does not exist yet, so every category is 0. Part 1
-// replaces this with the real registry-based count. Run with: npm run count
-const CATEGORIES = [
-  'transitions',
-  'masks',
-  'overlays',
-  'motion',
-  'templates',
-] as const;
+// Uses the real registry from src/fx/index.ts. Run with: npm run count
+import {CATEGORIES, countTotalVariants, countVariants, listEngines} from '../src/fx/index';
 
-console.log('FX Library variant counts (Part 0 — no engines yet)');
+console.log('FX Library variant counts');
 console.log('--------------------------------------------------');
 for (const category of CATEGORIES) {
-  console.log(`${category.padEnd(12)} 0`);
+  const engines = listEngines(category).length;
+  const variants = countVariants(category);
+  console.log(
+    `${category.padEnd(12)} engines=${String(engines).padEnd(4)} variants=${variants}`,
+  );
 }
 console.log('--------------------------------------------------');
-console.log(`${'TOTAL'.padEnd(12)} 0`);
+console.log(`${'TOTAL'.padEnd(12)} variants=${countTotalVariants()}`);

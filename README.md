@@ -4,8 +4,8 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 0 done** — setup only. No engines yet. Parts 1–7 add the
-> core registry, engines, templates, preview workflow, and full docs.
+> Status: **Part 1 done** — core registry + 1 sample engine (`fade`, 400 variants).
+> Parts 2–7 add the remaining engines, templates, preview workflow, and catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -45,6 +45,34 @@ catalog/            catalog.json (generated, Part 7)
 - Seeded random is deterministic: same seed = same result.
 - `npm run count` prints variants per category and in total. This is how we
   check we reach lakhs (100,000+).
+
+## Core API (Part 1)
+
+```ts
+import {getVariant, pickVariant, listVariants, countVariants} from './src/fx/index';
+
+// One exact variant by id — always the same params:
+const v = getVariant('fade-00123');
+console.log(v.id, v.params); // fade-00123 {easing: ..., color: ..., blur: ...}
+
+// One random variant from a category — same seed always picks the same one:
+const a = pickVariant('transitions', 'my-seed');
+const b = pickVariant('transitions', 'my-seed');
+console.log(a.id === b.id); // true
+
+// Counts:
+console.log(countVariants('transitions')); // 400 (Part 1: only fade)
+console.log(listVariants('transitions').length); // 400
+```
+
+- `src/fx/core/types.ts` — `Category`, `ParamDef`, `Engine`, `Variant`
+- `src/fx/core/random.ts` — `createRng(seed)`, `hashSeed`, `randomInt`, `pickOne`
+- `src/fx/core/easing.ts` — 31 easings + `applyEasing(name, t)`
+- `src/fx/core/registry.ts` — `registerEngine`, `getVariant`, `pickVariant`,
+  `listVariants`, `countVariants`, `countTotalVariants`, mixed-radix
+  `decodeVariantIndex` / `encodeVariantIndex`
+- `src/fx/transitions/fade.tsx` — sample engine: 10 easings × 8 colours ×
+  5 blur steps = 400 variants (`fade-00000` … `fade-00399`)
 
 ## Part 0 test composition
 
