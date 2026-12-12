@@ -35,6 +35,8 @@ export type EngineRenderProps<P extends Params = Params> = {
   width: number;
   height: number;
   children?: ReactNode;
+  /** Outgoing scene for transitions. If omitted, only `children` is rendered. */
+  from?: ReactNode;
 };
 
 /** One effect engine: id + category + name + params schema + render. */

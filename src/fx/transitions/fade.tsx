@@ -29,7 +29,7 @@ export const fadeEngine: Engine<FadeParams> = {
         'easeInOutCubic',
         'easeInOutExpo',
         'easeOutExpo',
-        'easeInOutExpo',
+        'easeInQuart',
       ],
     },
     color: {
@@ -47,17 +47,22 @@ export const fadeEngine: Engine<FadeParams> = {
     },
     blur: {kind: 'range', min: 0, max: 20, step: 5},
   },
-  render: ({params, frame, durationInFrames}) => {
-    const progress = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
+  render: ({params, frame, durationInFrames, from, children}) => {
+    const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
+    const progress = Math.min(1, Math.max(0, raw));
     const opacity = applyEasing(params.easing, progress);
     return (
-      <AbsoluteFill
-        style={{
-          backgroundColor: params.color,
-          opacity,
-          filter: params.blur > 0 ? `blur(${params.blur}px)` : undefined,
-        }}
-      />
+      <AbsoluteFill style={{backgroundColor: params.color}}>
+        <AbsoluteFill>{from}</AbsoluteFill>
+        <AbsoluteFill
+          style={{
+            opacity,
+            filter: params.blur > 0 ? `blur(${params.blur * (1 - opacity)}px)` : undefined,
+          }}
+        >
+          {children}
+        </AbsoluteFill>
+      </AbsoluteFill>
     );
   },
 };

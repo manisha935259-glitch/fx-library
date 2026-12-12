@@ -4,8 +4,8 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 1 done** — core registry + 1 sample engine (`fade`, 400 variants).
-> Parts 2–7 add the remaining engines, templates, preview workflow, and catalog.
+> Status: **Part 2 done** — core registry + 31 transition engines and 56,512 variants.
+> Parts 3–7 add masks, overlays, motion graphics, templates, preview workflow, and catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -21,7 +21,7 @@ npm run dev        # open Remotion Studio in the browser
 
 ```
 src/fx/core/        types, seeded random, easing, registry, pick()   (Part 1)
-src/fx/transitions/ transition engines + params                       (Part 2)
+src/fx/transitions/ 31 transition engines + params                     (Part 2)
 src/fx/masks/       mask engines + params                             (Part 3)
 src/fx/overlays/    overlay engines + params                          (Part 4)
 src/fx/motion/      counters, lower thirds, titles, arrows, timelines (Part 5)
@@ -61,8 +61,8 @@ const b = pickVariant('transitions', 'my-seed');
 console.log(a.id === b.id); // true
 
 // Counts:
-console.log(countVariants('transitions')); // 400 (Part 1: only fade)
-console.log(listVariants('transitions').length); // 400
+console.log(countVariants('transitions')); // 56512 (31 engines in Part 2)
+console.log(listVariants('transitions').length); // same as countVariants
 ```
 
 - `src/fx/core/types.ts` — `Category`, `ParamDef`, `Engine`, `Variant`
@@ -73,6 +73,22 @@ console.log(listVariants('transitions').length); // 400
   `decodeVariantIndex` / `encodeVariantIndex`
 - `src/fx/transitions/fade.tsx` — sample engine: 10 easings × 8 colours ×
   5 blur steps = 400 variants (`fade-00000` … `fade-00399`)
+
+## Part 2 transition engines
+
+The transition category currently contains **31 engines** and **56,512 indexed variants**. Each incoming-scene transition accepts `frame`, `durationInFrames`, `width`, `height`, `children` (the incoming scene), and optional `from` (the outgoing scene). Engines are registered when `src/fx/index.ts` is imported.
+
+```ts
+import {getVariant, getEngine, countVariants} from './src/fx/index';
+
+const variant = getVariant('diamondWipe-00042');
+const engine = getEngine(variant.engineId);
+console.log(countVariants('transitions')); // 56512
+// Render it with: engine?.render({params: variant.params, frame: 12,
+//   durationInFrames: 30, width: 1280, height: 720, children: nextScene, from: currentScene})
+```
+
+Transition families include slide, push, zoom, spin, directional and circle wipes, diamond/diagonal/iris reveals, shutters/blinds, split/cross/clock/shape wipes, flips, rotation, and directional movement. They use React/CSS transforms, clipping and filters—no downloaded media or per-pixel loops.
 
 ## Part 0 test composition
 

@@ -1,11 +1,27 @@
 // src/fx/index.ts — Public entry for the FX library: exports core + every engine.
-// Importing this file registers all engines. Later parts add more engines here.
+// Importing this file registers all engines. Parts 2–6 add engines by category.
 import {registerEngine} from './core/registry';
 import {fadeEngine} from './transitions/fade';
+import {slideEngine} from './transitions/slide';
+import {pushEngine} from './transitions/push';
+import {zoomEngine} from './transitions/zoom';
+import {spinEngine} from './transitions/spin';
+import {wipeEngine} from './transitions/wipe';
+import {wipeCircleEngine} from './transitions/wipeCircle';
+import {specialTransitionEngines} from './transitions/special';
 
 registerEngine(fadeEngine);
+registerEngine(slideEngine);
+registerEngine(pushEngine);
+registerEngine(zoomEngine);
+registerEngine(spinEngine);
+registerEngine(wipeEngine);
+registerEngine(wipeCircleEngine);
+for (const engine of specialTransitionEngines) {
+  registerEngine(engine);
+}
 
-export const FX_LIBRARY_VERSION = '0.1.0-part1';
+export const FX_LIBRARY_VERSION = '0.2.0-part2';
 
 export {CATEGORIES} from './core/types';
 export type {Category, Engine, EngineRenderProps, ParamDef, ParamValue, Params, Variant} from './core/types';
@@ -32,3 +48,17 @@ export {
 } from './core/registry';
 export {fadeEngine} from './transitions/fade';
 export type {FadeParams} from './transitions/fade';
+export {slideEngine} from './transitions/slide';
+export type {SlideParams} from './transitions/slide';
+export {pushEngine} from './transitions/push';
+export type {PushParams} from './transitions/push';
+export {zoomEngine} from './transitions/zoom';
+export type {ZoomParams} from './transitions/zoom';
+export {spinEngine} from './transitions/spin';
+export type {SpinParams} from './transitions/spin';
+export {wipeEngine} from './transitions/wipe';
+export type {WipeParams} from './transitions/wipe';
+export {wipeCircleEngine} from './transitions/wipeCircle';
+export type {WipeCircleParams} from './transitions/wipeCircle';
+export {specialTransitionEngines, SPECIAL_TRANSITION_ENGINE_COUNT} from './transitions/special';
+export type {SpecialTransitionParams} from './transitions/special';
