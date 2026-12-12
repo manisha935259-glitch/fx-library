@@ -4,7 +4,7 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 5 done** — 31 transitions, 22 masks, 30 translucent overlay engines, and 30 motion-graphics engines with 69,120 motion variants.
+> Status: **Part 5.1 done** — 30 motion engines now use explicitly installed Latin/Devanagari fonts and script-aware reveals; the workflow includes a Hindi/English text-rendering test mode.
 > Parts 6–7 add templates and the catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
@@ -111,7 +111,13 @@ The overlays category contains **30 animated engines** and **72,000 indexed vari
 
 ## Part 5 motion graphics
 
-The motion category contains **30 distinct engines** with **69,120 indexed variants** (2,304 parameter combinations per engine). Engines cover counters and number rolls, lower thirds, title and per-letter/word reveals, arrows, highlight boxes, callouts, progress and timeline bars, date stamps, map pins, radar rings, scribble underlines, tags, quote marks, stat cards, tickers, toasts, corner brackets, circle emphasis, countdown rings, badges, chapter markers, speech bubbles, typing cursors, metric deltas, and sliding banners. Motion variants vary the actual graphic/text layout and animation controls; palette is only one of the parameters. All content is data-driven from `text`, `label`, and `value` parameters. The renderers support Devanagari with a multilingual font stack, grapheme-aware per-letter reveal, line wrapping, and clipped text containers. `preview.yml` creates a colourful Scene A contact sheet with 2 columns, larger tiles, and 25/50/75% thumbnails; every engine has a representative preview. The workflow also compares 60 seeded PNG samples per motion engine by default.
+The motion category contains **30 distinct engines** with **69,120 indexed variants** (2,304 parameter combinations per engine). Engines cover counters and number rolls, lower thirds, title and per-letter/word reveals, arrows, highlight boxes, callouts, progress and timeline bars, date stamps, map pins, radar rings, scribble underlines, tags, quote marks, stat cards, tickers, toasts, corner brackets, circle emphasis, countdown rings, badges, chapter markers, speech bubbles, typing cursors, metric deltas, and sliding banners. Motion variants vary the actual graphic/text layout and animation controls; palette is only one of the parameters. All content is data-driven from `text`, `label`, and `value` parameters. The renderers support Devanagari with a multilingual font stack, script-aware word reveals, line wrapping, and clipped text containers. `preview.yml` creates a colourful Scene A contact sheet with 2 columns, larger tiles, and 25/50/75% thumbnails; every engine has a representative preview. The workflow also compares 60 seeded PNG samples per motion engine by default.
+
+### Part 5.1 text rendering
+
+The Actions workflow installs `fonts-noto-core` and `fonts-liberation` before browser rendering. Motion graphics and the preview composition share the `Noto Sans Devanagari` / `Liberation Sans` stack. The browser logs and requires `document.fonts.check()` for both families. Per-letter text animations detect Devanagari automatically and reveal whole words; Latin text keeps grapheme-level animation.
+
+Set the workflow `mode` input to **text-test** to render, for every motion engine, full-size 1280×720 Hindi (including `क्ष त्र ज्ञ श्र द्य`) and English (`Voyager 1 - 24,000,000 km`) images at 100% progress. The run also compares each Hindi render with a same-engine image using deliberate U+10FFFF missing glyphs; a near-identical image fails the tofu check. PNGs are saved under `out/text-test/images/`, with four-image 2×2 SVG pages under `out/text-test/pages/`; the workflow artifact contains the whole folder.
 
 ## Test still composition
 

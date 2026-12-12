@@ -78,5 +78,5 @@ export {maskEngines, MASK_ENGINE_COUNT} from './masks';
 export type {MaskParams} from './masks';
 export {overlayEngines, OVERLAY_ENGINE_COUNT} from './overlays';
 export type {OverlayParams} from './overlays';
-export {motionEngines, MOTION_ENGINE_COUNT} from './motion';
+export {motionEngines, MOTION_ENGINE_COUNT, MOTION_FONT_STACK} from './motion';
 export type {MotionParams} from './motion';

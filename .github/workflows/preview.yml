@@ -16,6 +16,14 @@ on:
           - overlays
           - motion
           - templates
+      mode:
+        description: Contact sheets or the full motion text-rendering suite
+        required: true
+        default: contact
+        type: choice
+        options:
+          - contact
+          - text-test
       count:
         description: Number of unique preview variants (default 24)
         required: true
@@ -40,6 +48,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install Latin and Devanagari system fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fontconfig fonts-noto-core fonts-liberation
+          sudo fc-cache -f
+          devanagari_family="$(fc-match -f '%{family}' 'Noto Sans Devanagari')"
+          latin_family="$(fc-match -f '%{family}' 'Liberation Sans')"
+          echo "Fontconfig Devanagari match: ${devanagari_family}"
+          echo "Fontconfig Latin match: ${latin_family}"
+          [[ "${devanagari_family}" == *"Noto Sans Devanagari"* ]]
+          [[ "${latin_family}" == *"Liberation Sans"* ]]
+
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
@@ -55,11 +75,16 @@ jobs:
       - name: Check FX motion
         run: npm run check:motion
 
-      - name: Render selected contact sheet
-        run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
+      - name: Render contact sheet or motion text test
+        run: |
+          if [[ "${{ inputs.mode }}" == "text-test" ]]; then
+            npm run preview -- --category motion --mode text-test --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
+          else
+            npm run preview -- --category "${{ inputs.category }}" --mode contact --count "${{ inputs.count }}" --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
+          fi
 
       - name: Render overlay sheet and sampled overlay pixel-audit
-        if: inputs.category != 'overlays'
+        if: inputs.mode == 'contact' && inputs.category != 'overlays'
         run: |
           cp out/contact-sheet.svg out/contact-sheet-selected.svg
           npm run preview -- --category overlays --count 30 --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
@@ -73,4 +98,5 @@ jobs:
             out/contact-sheet*.svg
             out/overlays-pixel-audit.md
             out/motion-pixel-audit.md
+            out/text-test/
           if-no-files-found: ignore

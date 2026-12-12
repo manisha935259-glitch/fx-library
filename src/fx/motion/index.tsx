@@ -40,7 +40,7 @@ type TextOptions = {
   lineHeight?: number;
 };
 
-const FONT_STACK = '"Noto Sans Devanagari", "Noto Sans", "Mangal", "Kohinoor Devanagari", Arial, sans-serif';
+export const MOTION_FONT_STACK = '"Noto Sans Devanagari", "Liberation Sans", "Noto Sans", "Mangal", "Kohinoor Devanagari", Arial, sans-serif';
 const textValues = [
   'Voyager 1',
   '24,000,000 km',
@@ -102,6 +102,10 @@ function clamp(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function containsDevanagari(value: string): boolean {
+  return /\p{Script=Devanagari}/u.test(value);
+}
+
 function splitGraphemes(value: string): string[] {
   const clusters: string[] = [];
   for (const character of Array.from(value)) {
@@ -137,7 +141,7 @@ function textNode(text: string, width: number, height: number, options: TextOpti
       style={{
         position: 'absolute', left, top, right, bottom, width: maxWidth, maxWidth,
         maxHeight, boxSizing: 'border-box', overflow: 'hidden', overflowWrap: 'anywhere',
-        wordBreak: 'break-word', whiteSpace: 'normal', fontFamily: FONT_STACK,
+        wordBreak: 'break-word', whiteSpace: 'pre-line', fontFamily: MOTION_FONT_STACK,
         fontSize, lineHeight: options.lineHeight ?? 1.12, fontWeight: options.weight ?? 750,
         color: options.color ?? '#ffffff', textAlign: options.align ?? 'left',
         letterSpacing: options.letterSpacing, transform: options.transform, opacity: options.opacity,
@@ -207,14 +211,18 @@ function renderVisual(mode: MotionMode, params: MotionParams, frame: number, dur
       break;
     }
     case 'perLetterText': {
-      const graphemes = splitGraphemes(params.text);
-      const letterContent = graphemes.map((letter, index) => {
-        const delay = index / Math.max(1, graphemes.length) * 0.32;
-        const letterProgress = clamp((rawProgress * params.speed - delay) / 0.68);
-        return <span key={`${index}-${letter}`} style={{display: 'inline-block', opacity: 0.15 + letterProgress * 0.85, transform: `translateY(${(1 - letterProgress) * 24}px)`}}>{letter}</span>;
+      const devanagari = containsDevanagari(params.text);
+      const units = devanagari ? params.text.split(/(\s+)/u) : splitGraphemes(params.text);
+      let animatedUnitIndex = 0;
+      const animatedContent = units.map((unit, index) => {
+        if (!unit || (devanagari && /^\s+$/u.test(unit))) return <React.Fragment key={`space-${index}`}>{unit}</React.Fragment>;
+        const unitIndex = animatedUnitIndex++;
+        const delay = unitIndex / Math.max(1, units.filter((item) => item && !(devanagari && /^\s+$/u.test(item))).length) * 0.32;
+        const unitProgress = clamp((rawProgress * params.speed - delay) / 0.68);
+        return <span key={`${index}-${unit}`} style={{display: 'inline-block', opacity: 0.15 + unitProgress * 0.85, transform: `translateY(${(1 - unitProgress) * 24}px)`}}>{unit}</span>;
       });
       nodes.push(textNode(params.label, width, height, {left: width * 0.1, top: anchorY, width: width * 0.8, fontSize: 21 * size, color: accent, weight: 800}));
-      nodes.push(<div key="letters" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 40, 16, height - height * 0.36 - 16), width: width * 0.8, maxHeight: height * 0.36, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', fontFamily: FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 60 * size), lineHeight: 1.12, fontWeight: 800, color: '#ffffff'}}>{letterContent}</div>);
+      nodes.push(<div key="letters" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 40, 16, height - height * 0.36 - 16), width: width * 0.8, maxHeight: height * 0.36, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-wrap', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 60 * size), lineHeight: 1.12, fontWeight: 800, color: '#ffffff'}}>{animatedContent}</div>);
       break;
     }
     case 'arrow': {
@@ -310,18 +318,22 @@ function renderVisual(mode: MotionMode, params: MotionParams, frame: number, dur
       break;
     }
     case 'wordReveal': {
-      const words = params.text.split(/\s+/u);
+      const words = params.text.split(/(\s+)/u);
+      const wordCount = words.filter((word) => word && !/^\s+$/u.test(word)).length;
+      let wordIndex = 0;
       const wordNodes = words.map((word, index) => {
-        const wordProgress = clamp(easeOut * words.length - index);
-        return <span key={`${index}-${word}`} style={{display: 'inline-block', opacity: 0.1 + wordProgress * 0.9, transform: `translateY(${(1 - wordProgress) * 22}px)`}}>{word}{index < words.length - 1 ? '\u00a0' : ''}</span>;
+        if (!word || /^\s+$/u.test(word)) return <React.Fragment key={`space-${index}`}>{word}</React.Fragment>;
+        const revealIndex = wordIndex++;
+        const wordProgress = clamp(easeOut * wordCount - revealIndex);
+        return <span key={`${index}-${word}`} style={{display: 'inline-block', opacity: 0.1 + wordProgress * 0.9, transform: `translateY(${(1 - wordProgress) * 22}px)`}}>{word}</span>;
       });
       nodes.push(textNode(params.label, width, height, {left: width * 0.1, top: anchorY, width: width * 0.8, fontSize: 20 * size, color: accent, weight: 800}));
-      nodes.push(<div key="words" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 43, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', fontFamily: FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 58 * size), lineHeight: 1.1, fontWeight: 800, color: '#ffffff'}}>{wordNodes}</div>);
+      nodes.push(<div key="words" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 43, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-line', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 58 * size), lineHeight: 1.1, fontWeight: 800, color: '#ffffff'}}>{wordNodes}</div>);
       break;
     }
     case 'tickerTape': {
       const stripWidth = width * 1.6;
-      nodes.push(<div key="strip" style={{position: 'absolute', left: -stripWidth * (1 - easeOut), top: anchorY + height * 0.1, width: stripWidth, minHeight: 88 * size, background: accent, display: 'flex', alignItems: 'center', gap: 36 * size, whiteSpace: 'nowrap', overflow: 'hidden', transform: `skewX(${(1 - easeOut) * -8}deg)`}}><div style={{fontFamily: FONT_STACK, fontWeight: 850, fontSize: 34 * size, color: '#162033', whiteSpace: 'nowrap'}}>{params.label} · {params.text} · {params.label}</div></div>);
+      nodes.push(<div key="strip" style={{position: 'absolute', left: -stripWidth * (1 - easeOut), top: anchorY + height * 0.1, width: stripWidth, minHeight: 88 * size, background: accent, display: 'flex', alignItems: 'center', gap: 36 * size, whiteSpace: 'nowrap', overflow: 'hidden', transform: `skewX(${(1 - easeOut) * -8}deg)`}}><div style={{fontFamily: MOTION_FONT_STACK, fontWeight: 850, fontSize: 34 * size, color: '#162033', whiteSpace: 'nowrap'}}>{params.label} · {params.text} · {params.label}</div></div>);
       nodes.push(textNode(params.value.toLocaleString('en-IN'), width, height, {left: width * 0.12, top: anchorY - 45, width: width * 0.76, fontSize: 24 * size, color: accent, weight: 800}));
       break;
     }
@@ -377,7 +389,7 @@ function renderVisual(mode: MotionMode, params: MotionParams, frame: number, dur
       break;
     }
     case 'chapterMarker': {
-      nodes.push(<div key="number" data-motion-text="true" style={{position: 'absolute', left: width * 0.11, top: anchorY, width: 100 * size, height: 100 * size, maxHeight: 100 * size, borderRadius: '50%', border: `${6 * size}px solid ${accent}`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontFamily: FONT_STACK, fontSize: 36 * size, fontWeight: 900, overflow: 'hidden', overflowWrap: 'anywhere'}}>{String(params.value).padStart(2, '0')}</div>);
+      nodes.push(<div key="number" data-motion-text="true" style={{position: 'absolute', left: width * 0.11, top: anchorY, width: 100 * size, height: 100 * size, maxHeight: 100 * size, borderRadius: '50%', border: `${6 * size}px solid ${accent}`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontFamily: MOTION_FONT_STACK, fontSize: 36 * size, fontWeight: 900, overflow: 'hidden', overflowWrap: 'anywhere'}}>{String(params.value).padStart(2, '0')}</div>);
       nodes.push(textNode(params.label, width, height, {left: width * 0.28, top: anchorY + 6, width: width * 0.62, fontSize: 20 * size, color: accent, weight: 800}));
       nodes.push(textNode(params.text, width, height, {left: width * 0.28, top: anchorY + 45, width: width * 0.62, fontSize: 44 * size}));
       nodes.push(<div key="rule" style={{position: 'absolute', left: width * 0.28, top: anchorY + height * 0.2, width: width * 0.62 * easeOut, height: 4 * size, background: accent}} />);
@@ -391,11 +403,25 @@ function renderVisual(mode: MotionMode, params: MotionParams, frame: number, dur
       break;
     }
     case 'cursorType': {
-      const chars = splitGraphemes(params.text);
-      const visibleCount = Math.max(1, Math.ceil(chars.length * easeOut));
-      const visibleText = chars.slice(0, visibleCount).join('');
+      let visibleText: string;
+      if (containsDevanagari(params.text)) {
+        const tokens = params.text.split(/(\s+)/u);
+        const totalWords = tokens.filter((token) => token && !/^\s+$/u.test(token)).length;
+        const visibleWords = Math.max(1, Math.ceil(totalWords * easeOut));
+        let revealed = 0;
+        visibleText = tokens.reduce((text, token) => {
+          if (!token || revealed >= visibleWords) return text;
+          if (/^\s+$/u.test(token)) return text + token;
+          revealed++;
+          return text + token;
+        }, '');
+      } else {
+        const graphemes = splitGraphemes(params.text);
+        const visibleCount = Math.max(1, Math.ceil(graphemes.length * easeOut));
+        visibleText = graphemes.slice(0, visibleCount).join('');
+      }
       nodes.push(textNode(params.label, width, height, {left: width * 0.1, top: anchorY, width: width * 0.8, fontSize: 20 * size, color: accent, weight: 800}));
-      nodes.push(<div key="typed" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 42, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', fontFamily: FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 55 * size), lineHeight: 1.12, fontWeight: 800, color: '#fff'}}>{visibleText}<span style={{display: 'inline-block', width: 5 * size, height: '1em', marginLeft: 5, background: accent, opacity: rawProgress % 0.35 < 0.2 ? 0 : 1, verticalAlign: 'text-bottom'}} /></div>);
+      nodes.push(<div key="typed" data-motion-text="true" style={{position: 'absolute', left: width * 0.1, top: clamp(anchorY + 42, 16, height - height * 0.38 - 16), width: width * 0.8, maxHeight: height * 0.38, overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-line', fontFamily: MOTION_FONT_STACK, fontSize: fittedFontSize(params.text, width * 0.8, 55 * size), lineHeight: 1.12, fontWeight: 800, color: '#fff'}}>{visibleText}<span style={{display: 'inline-block', width: 5 * size, height: '1em', marginLeft: 5, background: accent, opacity: rawProgress % 0.35 < 0.2 ? 0 : 1, verticalAlign: 'text-bottom'}} /></div>);
       break;
     }
     case 'metricDelta': {
