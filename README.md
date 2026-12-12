@@ -4,7 +4,7 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 3 done** — 31 transition engines and 22 distinct mask engines; mask preview supported.
+> Status: **Part 3.1 done** — 31 transition engines and 22 mask engines; browserless motion checks cover both categories.
 > Parts 4–7 add overlays, motion graphics, templates, and the catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
@@ -13,6 +13,7 @@ canvas, React). No external image/video/audio files, no paid services.
 npm install
 npm run build      # strict TypeScript check (must pass with no errors)
 npm run count      # variant counts per category
+npm run check:motion # sample transition/mask motion without a browser
 npm run still      # render 1 test still to out/test-still.png
 npm run dev        # open Remotion Studio in the browser
 ```
@@ -102,7 +103,7 @@ Transition families include slide, push, zoom, spin, directional and circle wipe
 
 ## Part 3 masks
 
-The masks category contains **22 separate mask engines** and **88,000 indexed variants**. Each engine reveals Scene B over Scene A with a different shape or moving pattern (circle, ellipse, star, heart, diagonal, checkerboard, slats, wave, spiral, fan, and others). Every mask supports easing, direction, anchor, scale, and edge softness parameters. Run the existing seeded preview workflow with `--category masks` to render all 3 progress points per tile.
+The masks category contains **22 separate mask engines** and **88,000 indexed variants**. Each engine reveals Scene B over Scene A with a different shape or moving pattern (circle, ellipse, star, heart, diagonal, checkerboard, slats, wave, spiral, fan, and others). Every mask supports easing, direction, anchor, scale, and edge softness parameters. Scale values are kept near 1 so they change the look without skipping the middle of the reveal. `getMotionProgress()` blends and bounds easing so transitions and masks remain mostly at Scene A near 10%, reach Scene B by 90%, and move through the middle. Run `npm run check:motion` for a seeded browserless check of 300 variants per engine.
 
 ## Test still composition
 

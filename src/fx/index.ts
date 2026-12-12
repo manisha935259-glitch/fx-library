@@ -25,13 +25,13 @@ for (const engine of maskEngines) {
   registerEngine(engine);
 }
 
-export const FX_LIBRARY_VERSION = '0.3.0-part3';
+export const FX_LIBRARY_VERSION = '0.3.1-part3.1';
 
 export {CATEGORIES} from './core/types';
 export type {Category, Engine, EngineRenderProps, ParamDef, ParamValue, Params, Variant} from './core/types';
 export {createRng, hashSeed, pickOne, randomInt} from './core/random';
 export type {Seed} from './core/random';
-export {EASINGS, EASING_NAMES, applyEasing} from './core/easing';
+export {EASINGS, EASING_NAMES, applyEasing, getMotionProgress} from './core/easing';
 export type {EasingFn} from './core/easing';
 export {
   buildVariant,

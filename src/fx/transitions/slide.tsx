@@ -3,7 +3,7 @@
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
-import {applyEasing} from '../core/easing';
+import {getMotionProgress} from '../core/easing';
 
 export type SlideParams = {
   direction: string;
@@ -32,7 +32,7 @@ export const slideEngine: Engine<SlideParams> = {
   },
   render: ({params, frame, durationInFrames, width, height, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const eased = applyEasing(params.easing, Math.min(1, Math.max(0, raw)));
+    const eased = getMotionProgress(params.easing, raw);
     const remain = 1 - eased;
     let x = 0;
     let y = 0;

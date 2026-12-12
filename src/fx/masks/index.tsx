@@ -3,7 +3,7 @@
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
-import {applyEasing} from '../core/easing';
+import {getMotionProgress} from '../core/easing';
 
 export type MaskParams = {
   easing: string;
@@ -52,7 +52,8 @@ const easingValues = [
 ] as const;
 const directionValues = ['left', 'right', 'up', 'down'] as const;
 const anchorValues = ['center', 'top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
-const scaleValues = [0.75, 1, 1.25, 1.5, 2] as const;
+// Keep scale in a narrow range: scale controls size but cannot skip the middle of the reveal.
+const scaleValues = [0.8, 0.9, 1, 1.1, 1.2] as const;
 const softnessValues = [0, 2, 6, 12] as const;
 
 function anchorPosition(anchor: string): {x: number; y: number} {
@@ -102,7 +103,7 @@ function makeMaskStyle(
   const anchor = anchorPosition(params.anchor);
   const scale = params.scale;
   const softness = params.softness;
-  const radius = Math.min(150, pct * scale * 1.5);
+  const radius = Math.min(150, pct * scale * 0.8);
   const blur = softness > 0 ? `blur(${softness * (1 - p) * 0.3}px)` : undefined;
   const directionShift = (1 - p) * 18 * scale;
   const transform = params.direction === 'left'
@@ -125,14 +126,14 @@ function makeMaskStyle(
       return {clipPath: `circle(${radius}% at ${anchor.x}% ${anchor.y}%)`, filter: blur, transform};
     case 'ellipse':
       return {
-        clipPath: `ellipse(${Math.min(150, pct * scale * 1.45)}% ${Math.min(150, pct * scale)}% at ${anchor.x}% ${anchor.y}%)`,
+        clipPath: `ellipse(${Math.min(150, pct * scale * 0.9)}% ${Math.min(100, pct * scale * 0.6)}% at ${anchor.x}% ${anchor.y}%)`,
         filter: blur,
         transform,
       };
     case 'diamond':
       return {clipPath: regularPolygon(4, p, scale * 1.45, anchor, 0), filter: blur, transform};
     case 'square': {
-      const inset = Math.max(-50, 50 - pct * scale * 0.75);
+      const inset = Math.max(0, 50 - pct * scale * 0.55);
       return {clipPath: `inset(${inset}% round ${softness * 2}px)`, filter: blur, transform};
     }
     case 'hexagon':
@@ -150,14 +151,18 @@ function makeMaskStyle(
       };
     }
     case 'diagonal': {
-      const edge = pct * scale;
-      const inset = Math.max(0, 100 - edge);
-      const clip = params.direction === 'right'
-        ? `polygon(0 0, 100% 0, 100% ${edge}%, ${inset}% 100%, 0 100%)`
+      const rotation = params.direction === 'right'
+        ? Math.PI / 2
         : params.direction === 'up'
-          ? `polygon(0 0, ${edge}% 0, 100% ${inset}%, 100% 100%, 0 100%)`
-          : `polygon(0 0, ${edge}% 0, 100% ${edge}%, ${inset}% 100%, 0 ${inset}%)`;
-      return {clipPath: clip, filter: blur, transform};
+          ? Math.PI
+          : params.direction === 'down'
+            ? 0
+            : -Math.PI / 2;
+      return {
+        clipPath: regularPolygon(3, p, scale * 1.5, anchor, rotation),
+        filter: blur,
+        transform,
+      };
     }
     case 'horizontal':
       return {clipPath: directionalInset(p, params.direction === 'up' || params.direction === 'down' ? params.direction : 'right'), filter: blur};
@@ -233,10 +238,18 @@ function makeMaskStyle(
       return {clipPath: `polygon(${points.join(', ')})`, filter: blur};
     }
     case 'radialRing': {
-      const inner = Math.max(0, radius * 0.62);
-      const outer = Math.min(150, radius * 1.35);
-      const mask = `radial-gradient(circle at ${anchor.x}% ${anchor.y}%, transparent ${inner}%, #000 ${inner + 2}%, #000 ${outer}%, transparent ${outer + 2}%)`;
-      return {maskImage: mask, WebkitMaskImage: mask, opacity: p, filter: blur, transform};
+      // Fill the expanding disc and feather only its moving edge; never reveal a detached ring alone.
+      const corners = [
+        Math.hypot(anchor.x, anchor.y),
+        Math.hypot(100 - anchor.x, anchor.y),
+        Math.hypot(anchor.x, 100 - anchor.y),
+        Math.hypot(100 - anchor.x, 100 - anchor.y),
+      ];
+      const farthestCorner = Math.max(...corners);
+      const edgeWidth = Math.max(1, softness * 0.7 + (scale - 0.8) * 2);
+      const ringRadius = p * farthestCorner;
+      const mask = `radial-gradient(circle at ${anchor.x}% ${anchor.y}%, #000 0%, #000 ${Math.max(0, ringRadius - edgeWidth)}%, rgba(0,0,0,0.9) ${ringRadius}%, transparent ${ringRadius + edgeWidth}%)`;
+      return {maskImage: mask, WebkitMaskImage: mask, filter: blur, transform};
     }
     case 'spiral': {
       const degrees = p * 360 * scale;
@@ -276,7 +289,7 @@ function makeMaskEngine(spec: MaskSpec): Engine<MaskParams> {
     },
     render: ({params, frame, durationInFrames, from, children}) => {
       const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-      const eased = applyEasing(params.easing, Math.min(1, Math.max(0, raw)));
+      const eased = getMotionProgress(params.easing, raw);
       const progress = Math.min(1, Math.max(0, eased));
       return (
         <AbsoluteFill style={{overflow: 'hidden', perspective: '1200px'}}>

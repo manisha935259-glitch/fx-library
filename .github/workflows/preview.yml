@@ -46,6 +46,9 @@ jobs:
       - name: TypeScript check
         run: npm run build
 
+      - name: Check transition and mask motion
+        run: npm run check:motion
+
       - name: Render contact sheet
         run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}"
 

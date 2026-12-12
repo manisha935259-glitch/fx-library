@@ -3,7 +3,7 @@
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
-import {applyEasing} from '../core/easing';
+import {getMotionProgress} from '../core/easing';
 
 export type WipeParams = {
   direction: string;
@@ -35,7 +35,7 @@ export const wipeEngine: Engine<WipeParams> = {
   },
   render: ({params, frame, durationInFrames, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const eased = applyEasing(params.easing, Math.min(1, Math.max(0, raw)));
+    const eased = getMotionProgress(params.easing, raw);
     const pct = eased * 100;
     let clip = 'inset(0 100% 0 0)';
     if (params.direction === 'left') {

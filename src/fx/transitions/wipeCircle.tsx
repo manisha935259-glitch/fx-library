@@ -3,7 +3,7 @@
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
-import {applyEasing} from '../core/easing';
+import {getMotionProgress} from '../core/easing';
 
 export type WipeCircleParams = {
   easing: string;
@@ -35,7 +35,7 @@ export const wipeCircleEngine: Engine<WipeCircleParams> = {
   },
   render: ({params, frame, durationInFrames, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const eased = applyEasing(params.easing, Math.min(1, Math.max(0, raw)));
+    const eased = getMotionProgress(params.easing, raw);
     let pos = '50% 50%';
     if (params.centre === 'top') {
       pos = '50% 0%';

@@ -4,7 +4,7 @@
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
-import {applyEasing} from '../core/easing';
+import {getMotionProgress} from '../core/easing';
 
 export type FadeParams = {
   easing: string;
@@ -49,8 +49,8 @@ export const fadeEngine: Engine<FadeParams> = {
   },
   render: ({params, frame, durationInFrames, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const progress = Math.min(1, Math.max(0, raw));
-    const opacity = applyEasing(params.easing, progress);
+    const progress = getMotionProgress(params.easing, raw);
+    const opacity = progress;
     return (
       <AbsoluteFill style={{backgroundColor: params.color}}>
         <AbsoluteFill>{from}</AbsoluteFill>
