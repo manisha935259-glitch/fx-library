@@ -1,0 +1,37 @@
+# .github/workflows/still.yml — Manual workflow: builds the library and renders 1 test still.
+# Run it from the GitHub mobile website: Actions tab -> "Render test still" -> Run workflow.
+# The rendered image is uploaded as a workflow artifact named "test-still".
+name: Render test still
+
+on:
+  workflow_dispatch:
+
+jobs:
+  still:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npm run build
+
+      - name: Variant counts
+        run: npm run count
+
+      - name: Render test still
+        run: npm run still
+
+      - name: Upload test still
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-still
+          path: out/test-still.png

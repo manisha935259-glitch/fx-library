@@ -1,0 +1,26 @@
+{
+  "name": "fx-library",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reusable Remotion FX library: transitions, masks, overlays, motion graphics and scene templates, all generated from code. Scripts: dev (Remotion Studio), build/typecheck (strict TypeScript check), still (render 1 test still), count (print variant counts per category).",
+  "scripts": {
+    "dev": "remotion studio",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "still": "remotion still TestStill out/test-still.png",
+    "count": "tsx scripts/count.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "tsx": "4.19.2",
+    "typescript": "5.7.3"
+  }
+}
