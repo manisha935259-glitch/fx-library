@@ -149,11 +149,11 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOv
       <TestScene letter="A" background="#e8590c" accent="#ffd43b" detail="#12b886" />
     </SceneLayer>
   );
-  if (category === 'overlays' && !showOverlay) {
+  if ((category === 'overlays' || category === 'motion') && !showOverlay) {
     return <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>{overlayScene}</div>;
   }
-  const from = category === 'overlays' ? undefined : sceneA;
-  const children = category === 'overlays' ? overlayScene : sceneB;
+  const from = category === 'overlays' || category === 'motion' ? undefined : sceneA;
+  const children = category === 'overlays' || category === 'motion' ? overlayScene : sceneB;
 
   return (
     <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>
