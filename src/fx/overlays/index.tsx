@@ -60,7 +60,7 @@ const paletteValues: readonly PaletteName[] = ['sunset', 'ocean', 'neon', 'rose'
 const softOpacityValues = [0.22, 0.28, 0.34, 0.4, 0.46] as const;
 const mediumOpacityValues = [0.35, 0.42, 0.5, 0.58, 0.65] as const;
 const strongOpacityValues = [0.42, 0.5, 0.58, 0.64, 0.7] as const;
-const softModes = new Set<OverlayMode>(['grain', 'vignette', 'halftone']);
+const softModes = new Set<OverlayMode>(['grain', 'vignette']);
 const strongModes = new Set<OverlayMode>([
   'bokeh', 'lightLeak', 'lensFlare', 'dust', 'sparkles', 'confetti', 'sunRays',
   'prism', 'equalizer', 'sparkTrail', 'rain', 'snow', 'bubbles', 'starfield',
@@ -146,7 +146,7 @@ const OverlayVisual: React.FC<{
       nodes.push(<div key="grain" style={{...fullFrame, opacity: 0.7, backgroundImage: `radial-gradient(${theme.secondary} 0 ${1.25 * scale}px, transparent ${1.8 * scale}px), radial-gradient(${theme.primary} 0 ${1.1 * scale}px, transparent ${1.7 * scale}px)`, backgroundSize: `${4.5 * scale}px ${4.5 * scale}px, ${6.5 * scale}px ${6.5 * scale}px`, backgroundPosition: `${Math.sin(phase) * 5}px ${Math.cos(phase) * 4}px, ${Math.cos(phase) * 7}px ${Math.sin(phase) * 6}px`, mixBlendMode: 'screen'}} />);
       break;
     case 'scanlines':
-      nodes.push(<div key="scanlines" style={{...fullFrame, backgroundImage: `repeating-linear-gradient(0deg, transparent 0 ${3 * scale}px, ${theme.primary}55 ${3 * scale}px ${4 * scale}px)`, transform: `translateY(${(frame * params.speed * 8) % 12}px)`}} />);
+      nodes.push(<div key="scanlines" style={{...fullFrame, backgroundImage: `repeating-linear-gradient(0deg, transparent 0 ${5 * scale}px, ${theme.primary}aa ${5 * scale}px ${8.5 * scale}px)`, transform: `translateY(${(frame * params.speed * 8) % 12}px)`}} />);
       break;
     case 'filmGate':
       nodes.push(<div key="gate" style={{...fullFrame, border: `${Math.max(8, 18 * scale)}px solid ${theme.secondary}aa`, boxSizing: 'border-box'}} />);
@@ -176,10 +176,10 @@ const OverlayVisual: React.FC<{
       nodes.push(<div key="rays" style={{...fullFrame, background: `repeating-conic-gradient(from ${spin}deg at 50% 50%, ${theme.secondary}33 0deg 7deg, transparent 7deg 19deg)`, maskImage: 'radial-gradient(ellipse, transparent 0 16%, #000 40% 100%)', WebkitMaskImage: 'radial-gradient(ellipse, transparent 0 16%, #000 40% 100%)'}} />);
       break;
     case 'halftone':
-      nodes.push(<div key="dots" style={{...fullFrame, backgroundImage: `radial-gradient(${theme.primary}bb ${1.4 * scale}px, transparent ${2.2 * scale}px)`, backgroundSize: `${12 * scale}px ${12 * scale}px`, backgroundPosition: `${travel}px ${-travel}px`, maskImage: 'radial-gradient(ellipse, #000 0 60%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse, #000 0 60%, transparent 100%)'}} />);
+      nodes.push(<div key="dots" style={{...fullFrame, backgroundImage: `radial-gradient(${theme.primary}dd ${3.2 * scale}px, transparent ${4.2 * scale}px)`, backgroundSize: `${10 * scale}px ${10 * scale}px`, backgroundPosition: `${travel}px ${-travel}px`, maskImage: 'radial-gradient(ellipse, #000 0 60%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse, #000 0 60%, transparent 100%)'}} />);
       break;
     case 'blueprintGrid':
-      nodes.push(<div key="grid" style={{...fullFrame, backgroundImage: `linear-gradient(${theme.secondary}66 1px, transparent 1px), linear-gradient(90deg, ${theme.secondary}66 1px, transparent 1px), linear-gradient(${theme.primary}44 1px, transparent 1px), linear-gradient(90deg, ${theme.primary}44 1px, transparent 1px)`, backgroundSize: `${24 * scale}px ${24 * scale}px, ${24 * scale}px ${24 * scale}px, ${120 * scale}px ${120 * scale}px, ${120 * scale}px ${120 * scale}px`, backgroundPosition: `${travel}px 0, 0 ${travel}px, 0 0, 0 0`}} />);
+      nodes.push(<div key="grid" style={{...fullFrame, backgroundImage: `linear-gradient(${theme.secondary}bb 0 ${2.5 * scale}px, transparent ${2.5 * scale}px), linear-gradient(90deg, ${theme.secondary}bb 0 ${2.5 * scale}px, transparent ${2.5 * scale}px), linear-gradient(${theme.primary}99 0 ${3.5 * scale}px, transparent ${3.5 * scale}px), linear-gradient(90deg, ${theme.primary}99 0 ${3.5 * scale}px, transparent ${3.5 * scale}px)`, backgroundSize: `${20 * scale}px ${20 * scale}px, ${20 * scale}px ${20 * scale}px, ${100 * scale}px ${100 * scale}px, ${100 * scale}px ${100 * scale}px`, backgroundPosition: `${travel}px 0, 0 ${travel}px, 0 0, 0 0`}} />);
       break;
     case 'crosshatch':
       nodes.push(<div key="crosshatch" style={{...fullFrame, backgroundImage: `repeating-linear-gradient(45deg, transparent 0 ${8 * scale}px, ${theme.primary}66 ${8 * scale}px ${9 * scale}px), repeating-linear-gradient(-45deg, transparent 0 ${11 * scale}px, ${theme.secondary}55 ${11 * scale}px ${12 * scale}px)`, backgroundPosition: `${travel}px ${-travel}px`}} />);
@@ -188,8 +188,8 @@ const OverlayVisual: React.FC<{
       nodes.push(<div key="vignette" style={{...fullFrame, background: `radial-gradient(ellipse ${55 + scale * 8}% ${55 + scale * 8}% at ${50 + Math.sin(phase) * 3}% ${50 + Math.cos(phase) * 3}%, transparent 42%, ${theme.shadow}aa 100%)`}} />);
       break;
     case 'frameBorder':
-      nodes.push(<div key="frame" style={{position: 'absolute', inset: `${28 * scale}px`, border: `${3 * scale}px solid ${theme.primary}`, borderRadius: `${18 * scale}px`, boxShadow: `inset 0 0 24px ${theme.primary}44, 0 0 18px ${theme.secondary}55`, transform: `scale(${1 + Math.sin(phase) * 0.015})`}} />);
-      for (let i = 0; i < 4; i++) nodes.push(<div key={`corner-${i}`} style={{position: 'absolute', width: 60 * scale, height: 60 * scale, borderColor: theme.secondary, borderStyle: 'solid', borderWidth: `${4 * scale}px 0 0 ${4 * scale}px`, left: i % 2 === 0 ? 20 : undefined, right: i % 2 === 1 ? 20 : undefined, top: i < 2 ? 20 : undefined, bottom: i >= 2 ? 20 : undefined, transform: `rotate(${i === 0 ? 0 : i === 1 ? 90 : i === 2 ? -90 : 180}deg)`}} />);
+      nodes.push(<div key="frame" style={{position: 'absolute', inset: `${28 * scale}px`, border: `${5 * scale}px solid ${theme.primary}`, borderRadius: `${18 * scale}px`, boxShadow: `inset 0 0 24px ${theme.primary}44, 0 0 18px ${theme.secondary}55`, transform: `scale(${1 + Math.sin(phase) * 0.015})`}} />);
+      for (let i = 0; i < 4; i++) nodes.push(<div key={`corner-${i}`} style={{position: 'absolute', width: 60 * scale, height: 60 * scale, borderColor: theme.secondary, borderStyle: 'solid', borderWidth: `${5 * scale}px 0 0 ${5 * scale}px`, left: i % 2 === 0 ? 20 : undefined, right: i % 2 === 1 ? 20 : undefined, top: i < 2 ? 20 : undefined, bottom: i >= 2 ? 20 : undefined, transform: `rotate(${i === 0 ? 0 : i === 1 ? 90 : i === 2 ? -90 : 180}deg)`}} />);
       break;
     case 'chromaticFringe':
       nodes.push(<div key="fringe-l" style={{position: 'absolute', inset: '0 auto 0 0', width: `${8 + 3 * scale}%`, background: `linear-gradient(90deg, ${theme.primary}88, transparent)`, transform: `translateX(${travel * 0.15}px)`}} />);
@@ -200,7 +200,7 @@ const OverlayVisual: React.FC<{
       for (let i = 0; i < 5; i++) nodes.push(<div key={i} style={{position: 'absolute', width: `${35 + i * 7}%`, height: `${55 + (i % 2) * 18}%`, left: `${-8 + i * 20}%`, top: `${10 + (i % 3) * 12}%`, clipPath: i % 2 ? 'polygon(50% 0, 100% 100%, 0 75%)' : 'polygon(15% 0, 100% 30%, 70% 100%, 0 70%)', background: `linear-gradient(${45 + spin}deg, ${theme.primary}66, ${theme.secondary}44, transparent)`, transform: `translateY(${Math.sin(phase + i) * 14}px) rotate(${(i - 2) * 3}deg)`}} />);
       break;
     case 'waveform':
-      nodes.push(<svg key="wave" viewBox="0 0 1280 720" style={{...fullFrame}}><path d={makeWavePath(phase, scale)} fill="none" stroke={theme.primary} strokeWidth={5 * scale} opacity="0.85" /><path d={makeWavePath(phase + 1.2, scale * 0.55)} fill="none" stroke={theme.secondary} strokeWidth={2 * scale} opacity="0.7" /></svg>);
+      nodes.push(<svg key="wave" viewBox="0 0 1280 720" style={{...fullFrame}}><path d={makeWavePath(phase, scale)} fill="none" stroke={theme.primary} strokeWidth={7 * scale} opacity="0.9" /><path d={makeWavePath(phase + 1.2, scale * 0.55)} fill="none" stroke={theme.secondary} strokeWidth={3.5 * scale} opacity="0.8" /></svg>);
       break;
     case 'equalizer':
       for (let i = 0; i < 22; i++) {
@@ -212,14 +212,14 @@ const OverlayVisual: React.FC<{
       for (let i = 0; i < 4; i++) nodes.push(<div key={i} style={{position: 'absolute', left: '-15%', top: `${22 + i * 17}%`, width: '130%', height: `${10 + i * 3}px`, borderRadius: '50%', background: `linear-gradient(90deg, transparent, ${i % 2 ? theme.secondary : theme.primary}99, transparent)`, transform: `rotate(${Math.sin(phase + i) * 8}deg) translateY(${Math.sin(phase * 1.3 + i) * 22}px)`, filter: 'blur(2px)'}} />);
       break;
     case 'sparkTrail':
-      for (let i = 0; i < 16; i++) {
-        const x = (frame * params.speed * 2 + i * 7) % 100;
+      for (let i = 0; i < 24; i++) {
+        const x = (frame * params.speed * 2 + i * 4.1) % 100;
         const y = 50 + Math.sin(phase + i * 0.45) * 28;
-        nodes.push(<div key={i} style={{position: 'absolute', left: `${x}%`, top: `${y}%`, width: (6 + (i % 4) * 3) * scale, height: (6 + (i % 4) * 3) * scale, borderRadius: '50%', background: i % 2 ? theme.secondary : theme.primary, boxShadow: `0 0 14px ${theme.secondary}`, opacity: 1 - i / 22, transform: 'translate(-50%, -50%)'}} />);
+        nodes.push(<div key={i} style={{position: 'absolute', left: `${x}%`, top: `${y}%`, width: (9 + (i % 4) * 3) * scale, height: (9 + (i % 4) * 3) * scale, borderRadius: '50%', background: i % 2 ? theme.secondary : theme.primary, boxShadow: `0 0 14px ${theme.secondary}`, opacity: 1 - i / 30, transform: 'translate(-50%, -50%)'}} />);
       }
       break;
     case 'rain':
-      for (let i = 0; i < 72; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 30) * 100}%`, top: `${(unit(i + 9) * 100 + frame * params.speed * (45 + i % 13)) % 120 - 10}%`, width: `${2.5 * scale}px`, height: `${42 + (i % 5) * 12}px`, borderRadius: 4, background: `linear-gradient(180deg, transparent, ${theme.primary}ee)`, transform: `rotate(${params.direction === 'left' ? -18 : 18}deg)`}} />);
+      for (let i = 0; i < 72; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 30) * 100}%`, top: `${(unit(i + 9) * 100 + frame * params.speed * (45 + i % 13)) % 120 - 10}%`, width: `${4 * scale}px`, height: `${52 + (i % 5) * 12}px`, borderRadius: 4, background: `linear-gradient(180deg, ${theme.primary}22, ${theme.primary}ee)`, transform: `rotate(${params.direction === 'left' ? -18 : 18}deg)`}} />);
       break;
     case 'snow':
       for (let i = 0; i < 56; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${(unit(i + 8) * 100 + Math.sin(phase + i) * 4) % 100}%`, top: `${(unit(i + 33) * 100 + frame * params.speed * (9 + i % 6)) % 110 - 5}%`, width: (10 + (i % 5) * 2) * scale, height: (10 + (i % 5) * 2) * scale, borderRadius: '50%', backgroundColor: i % 3 ? theme.secondary : '#ffffff', boxShadow: `0 0 10px ${theme.primary}`}} />);
@@ -234,13 +234,13 @@ const OverlayVisual: React.FC<{
       for (let i = 0; i < 64; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${(unit(i + 15) * 100 + frame * params.speed * (i % 2 ? 3 : -2) + 100) % 100}%`, top: `${unit(i + 57) * 100}%`, width: (7 + i % 7 * 2) * scale, height: (7 + i % 7 * 2) * scale, borderRadius: '50%', backgroundColor: i % 3 ? theme.secondary : '#ffffff', boxShadow: i % 4 === 0 ? `0 0 12px ${theme.primary}` : undefined, opacity: 0.55 + 0.45 * Math.abs(Math.sin(phase + i))}} />);
       break;
     case 'orbitRings':
-      for (let i = 0; i < 3; i++) nodes.push(<div key={i} style={{position: 'absolute', left: '50%', top: '50%', width: `${(35 + i * 18) * scale}%`, height: `${(20 + i * 12) * scale}%`, border: `${2 * scale}px solid ${i % 2 ? theme.primary : theme.secondary}aa`, borderRadius: '50%', transform: `translate(-50%, -50%) rotate(${spin * (i % 2 ? -1 : 1) + i * 24}deg)`, boxShadow: `0 0 12px ${theme.primary}33`}} />);
+      for (let i = 0; i < 3; i++) nodes.push(<div key={i} style={{position: 'absolute', left: '50%', top: '50%', width: `${(35 + i * 18) * scale}%`, height: `${(20 + i * 12) * scale}%`, border: `${3.5 * scale}px solid ${i % 2 ? theme.primary : theme.secondary}bb`, borderRadius: '50%', transform: `translate(-50%, -50%) rotate(${spin * (i % 2 ? -1 : 1) + i * 24}deg)`, boxShadow: `0 0 12px ${theme.primary}33`}} />);
       break;
     case 'rippleRings':
       for (let i = 0; i < 5; i++) {
         const pulse = (frame * params.speed / 55 + i / 5) % 1;
         const size = (12 + pulse * 74) * scale;
-        nodes.push(<div key={i} style={{position: 'absolute', left: `${50 + Math.sin(i * 2) * 24}%`, top: `${50 + Math.cos(i * 2) * 20}%`, width: `${size}%`, height: `${size * 0.55}%`, border: `${2 * scale}px solid ${i % 2 ? theme.primary : theme.secondary}`, borderRadius: '50%', opacity: 1 - pulse, transform: 'translate(-50%, -50%)'}} />);
+        nodes.push(<div key={i} style={{position: 'absolute', left: `${50 + Math.sin(i * 2) * 24}%`, top: `${50 + Math.cos(i * 2) * 20}%`, width: `${size}%`, height: `${size * 0.55}%`, border: `${3.5 * scale}px solid ${i % 2 ? theme.primary : theme.secondary}`, borderRadius: '50%', opacity: 1 - pulse, transform: 'translate(-50%, -50%)'}} />);
       }
       break;
     case 'pixelMosaic':
@@ -250,7 +250,7 @@ const OverlayVisual: React.FC<{
       }
       break;
     case 'spotlightSweep':
-      nodes.push(<div key="spotlight" style={{...fullFrame, background: `radial-gradient(ellipse ${22 * scale}% ${35 * scale}% at ${50 + Math.sin(phase) * 38}% ${50 + Math.cos(phase * 0.7) * 22}%, ${theme.secondary}99 0%, ${theme.primary}55 32%, transparent 75%)`, mixBlendMode: 'screen'}} />);
+      nodes.push(<div key="spotlight" style={{...fullFrame, background: `radial-gradient(ellipse ${27 * scale}% ${40 * scale}% at ${50 + Math.sin(phase) * 38}% ${50 + Math.cos(phase * 0.7) * 22}%, ${theme.secondary}bb 0%, ${theme.primary}77 38%, transparent 78%)`, mixBlendMode: 'screen'}} />);
       break;
   }
 
