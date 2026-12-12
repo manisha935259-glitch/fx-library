@@ -1,5 +1,5 @@
 // src/fx/overlays/index.tsx — 30 animated, translucent CSS/SVG overlay engines (72,000 variants).
-// Overlays stay below 30% opacity, preserve their base scene, and use bounded geometric effects.
+// Opacity is tuned per effect from 22% (soft textures) to 70% (strong particles and light effects).
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
@@ -57,7 +57,15 @@ const specs: readonly OverlaySpec[] = [
 ];
 
 const paletteValues: readonly PaletteName[] = ['sunset', 'ocean', 'neon', 'rose', 'emerald', 'mono'];
-const opacityValues = [0.08, 0.12, 0.18, 0.24, 0.3] as const;
+const softOpacityValues = [0.22, 0.28, 0.34, 0.4, 0.46] as const;
+const mediumOpacityValues = [0.35, 0.42, 0.5, 0.58, 0.65] as const;
+const strongOpacityValues = [0.42, 0.5, 0.58, 0.64, 0.7] as const;
+const softModes = new Set<OverlayMode>(['grain', 'vignette', 'halftone']);
+const strongModes = new Set<OverlayMode>([
+  'bokeh', 'lightLeak', 'lensFlare', 'dust', 'sparkles', 'confetti', 'sunRays',
+  'prism', 'equalizer', 'sparkTrail', 'rain', 'snow', 'bubbles', 'starfield',
+  'orbitRings', 'rippleRings', 'spotlightSweep',
+]);
 const scaleValues = [0.65, 0.85, 1, 1.2] as const;
 const speedValues = [0.6, 0.8, 1, 1.25, 1.5] as const;
 const directionValues = ['up', 'down', 'left', 'right'] as const;
@@ -85,6 +93,12 @@ function getTheme(name: PaletteName): Theme {
     case 'mono':
       return {primary: '#ffffff', secondary: '#ced4da', tertiary: '#868e96', shadow: '#101318'};
   }
+}
+
+function getOpacityValues(mode: OverlayMode): readonly number[] {
+  if (softModes.has(mode)) return softOpacityValues;
+  if (strongModes.has(mode)) return strongOpacityValues;
+  return mediumOpacityValues;
 }
 
 function unit(index: number): number {
@@ -123,13 +137,13 @@ const OverlayVisual: React.FC<{
 
   switch (mode) {
     case 'bokeh':
-      for (let i = 0; i < 12; i++) {
-        const size = 42 + unit(i) * 100 * scale;
-        nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 13) * 100}%`, top: `${unit(i + 31) * 100}%`, width: size, height: size, borderRadius: '50%', border: `2px solid ${i % 2 ? theme.primary : theme.secondary}`, background: `${i % 2 ? theme.primary : theme.tertiary}22`, transform: `translateY(${Math.sin(phase + i) * 28}px)`}} />);
+      for (let i = 0; i < 16; i++) {
+        const size = 58 + unit(i) * 112 * scale;
+        nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 13) * 100}%`, top: `${unit(i + 31) * 100}%`, width: size, height: size, borderRadius: '50%', border: `3px solid ${i % 2 ? theme.primary : theme.secondary}`, background: `${i % 2 ? theme.primary : theme.tertiary}44`, boxShadow: `0 0 24px ${theme.primary}55`, transform: `translateY(${Math.sin(phase + i) * 38}px)`}} />);
       }
       break;
     case 'grain':
-      nodes.push(<div key="grain" style={{...fullFrame, opacity: 0.7, backgroundImage: `radial-gradient(${theme.secondary} 0.7px, transparent 1px), radial-gradient(${theme.primary} 0.6px, transparent 1px)`, backgroundSize: `${5 * scale}px ${5 * scale}px, ${7 * scale}px ${7 * scale}px`, backgroundPosition: `${Math.sin(phase) * 5}px ${Math.cos(phase) * 4}px, ${Math.cos(phase) * 7}px ${Math.sin(phase) * 6}px`, mixBlendMode: 'screen'}} />);
+      nodes.push(<div key="grain" style={{...fullFrame, opacity: 0.7, backgroundImage: `radial-gradient(${theme.secondary} 0 ${1.25 * scale}px, transparent ${1.8 * scale}px), radial-gradient(${theme.primary} 0 ${1.1 * scale}px, transparent ${1.7 * scale}px)`, backgroundSize: `${4.5 * scale}px ${4.5 * scale}px, ${6.5 * scale}px ${6.5 * scale}px`, backgroundPosition: `${Math.sin(phase) * 5}px ${Math.cos(phase) * 4}px, ${Math.cos(phase) * 7}px ${Math.sin(phase) * 6}px`, mixBlendMode: 'screen'}} />);
       break;
     case 'scanlines':
       nodes.push(<div key="scanlines" style={{...fullFrame, backgroundImage: `repeating-linear-gradient(0deg, transparent 0 ${3 * scale}px, ${theme.primary}55 ${3 * scale}px ${4 * scale}px)`, transform: `translateY(${(frame * params.speed * 8) % 12}px)`}} />);
@@ -150,13 +164,13 @@ const OverlayVisual: React.FC<{
       for (let i = 0; i < 5; i++) nodes.push(<div key={`flare-dot-${i}`} style={{position: 'absolute', left: `${20 + i * 15 + Math.sin(phase) * 4}%`, top: `${48 + Math.sin(phase) * 10}%`, width: (18 + (i % 3) * 12) * scale, height: (18 + (i % 3) * 12) * scale, borderRadius: '50%', background: `radial-gradient(circle, ${theme.secondary}bb, ${theme.primary}33 60%, transparent 72%)`, transform: 'translate(-50%, -50%)'}} />);
       break;
     case 'dust':
-      for (let i = 0; i < 22; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 2) * 100}%`, top: `${(unit(i + 22) * 100 + (frame * params.speed * (8 + i % 7)) % 100) % 100}%`, width: (2 + unit(i + 40) * 4) * scale, height: (2 + unit(i + 40) * 4) * scale, borderRadius: '50%', backgroundColor: i % 2 ? theme.secondary : theme.primary, boxShadow: `0 0 8px ${theme.primary}`}} />);
+      for (let i = 0; i < 60; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 2) * 100}%`, top: `${(unit(i + 22) * 100 + (frame * params.speed * (8 + i % 7)) % 100) % 100}%`, width: (9 + unit(i + 40) * 9) * scale, height: (9 + unit(i + 40) * 9) * scale, borderRadius: '50%', backgroundColor: i % 2 ? theme.secondary : theme.primary, boxShadow: `0 0 12px ${theme.primary}`}} />);
       break;
     case 'sparkles':
-      for (let i = 0; i < 14; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 9) * 100}%`, top: `${unit(i + 42) * 100}%`, width: (8 + (i % 4) * 3) * scale, height: (8 + (i % 4) * 3) * scale, backgroundColor: i % 2 ? theme.secondary : theme.primary, clipPath: 'polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%)', opacity: 0.45 + 0.55 * Math.abs(Math.sin(phase * 2 + i)), transform: `rotate(${spin + i * 17}deg)`}} />);
+      for (let i = 0; i < 28; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 9) * 100}%`, top: `${unit(i + 42) * 100}%`, width: (13 + (i % 5) * 4) * scale, height: (13 + (i % 5) * 4) * scale, backgroundColor: i % 2 ? theme.secondary : theme.primary, clipPath: 'polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%)', opacity: 0.5 + 0.5 * Math.abs(Math.sin(phase * 2 + i)), transform: `rotate(${spin + i * 17}deg)`}} />);
       break;
     case 'confetti':
-      for (let i = 0; i < 18; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 17) * 100}%`, top: `${(unit(i + 53) * 100 + frame * params.speed * (30 + i % 8)) % 112 - 6}%`, width: (8 + i % 7) * scale, height: (14 + i % 10) * scale, borderRadius: i % 3 === 0 ? '50%' : 2, backgroundColor: [theme.primary, theme.secondary, theme.tertiary][i % 3], transform: `rotate(${spin + i * 29}deg)`}} />);
+      for (let i = 0; i < 32; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 17) * 100}%`, top: `${(unit(i + 53) * 100 + frame * params.speed * (30 + i % 8)) % 112 - 6}%`, width: (13 + i % 9) * scale, height: (22 + i % 13) * scale, borderRadius: i % 3 === 0 ? '50%' : 2, backgroundColor: [theme.primary, theme.secondary, theme.tertiary][i % 3], transform: `rotate(${spin + i * 29}deg)`}} />);
       break;
     case 'sunRays':
       nodes.push(<div key="rays" style={{...fullFrame, background: `repeating-conic-gradient(from ${spin}deg at 50% 50%, ${theme.secondary}33 0deg 7deg, transparent 7deg 19deg)`, maskImage: 'radial-gradient(ellipse, transparent 0 16%, #000 40% 100%)', WebkitMaskImage: 'radial-gradient(ellipse, transparent 0 16%, #000 40% 100%)'}} />);
@@ -205,19 +219,19 @@ const OverlayVisual: React.FC<{
       }
       break;
     case 'rain':
-      for (let i = 0; i < 26; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 30) * 100}%`, top: `${(unit(i + 9) * 100 + frame * params.speed * (45 + i % 13)) % 120 - 10}%`, width: `${1.2 * scale}px`, height: `${24 + (i % 5) * 8}px`, borderRadius: 4, background: `linear-gradient(180deg, transparent, ${theme.primary}bb)`, transform: `rotate(${params.direction === 'left' ? -18 : 18}deg)`}} />);
+      for (let i = 0; i < 72; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 30) * 100}%`, top: `${(unit(i + 9) * 100 + frame * params.speed * (45 + i % 13)) % 120 - 10}%`, width: `${2.5 * scale}px`, height: `${42 + (i % 5) * 12}px`, borderRadius: 4, background: `linear-gradient(180deg, transparent, ${theme.primary}ee)`, transform: `rotate(${params.direction === 'left' ? -18 : 18}deg)`}} />);
       break;
     case 'snow':
-      for (let i = 0; i < 20; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${(unit(i + 8) * 100 + Math.sin(phase + i) * 4) % 100}%`, top: `${(unit(i + 33) * 100 + frame * params.speed * (9 + i % 6)) % 110 - 5}%`, width: (5 + (i % 4) * 2) * scale, height: (5 + (i % 4) * 2) * scale, borderRadius: '50%', backgroundColor: i % 3 ? theme.secondary : '#ffffff', boxShadow: `0 0 6px ${theme.primary}`}} />);
+      for (let i = 0; i < 56; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${(unit(i + 8) * 100 + Math.sin(phase + i) * 4) % 100}%`, top: `${(unit(i + 33) * 100 + frame * params.speed * (9 + i % 6)) % 110 - 5}%`, width: (10 + (i % 5) * 2) * scale, height: (10 + (i % 5) * 2) * scale, borderRadius: '50%', backgroundColor: i % 3 ? theme.secondary : '#ffffff', boxShadow: `0 0 10px ${theme.primary}`}} />);
       break;
     case 'bubbles':
-      for (let i = 0; i < 14; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 19) * 100}%`, top: `${(unit(i + 65) * 100 - frame * params.speed * (10 + i % 9) + 120) % 110 - 5}%`, width: (24 + unit(i + 73) * 42) * scale, height: (24 + unit(i + 73) * 42) * scale, border: `2px solid ${i % 2 ? theme.secondary : theme.primary}bb`, borderRadius: '50%', background: `radial-gradient(circle at 30% 25%, ${theme.secondary}44, transparent 62%)`, boxShadow: `inset -4px -4px 10px ${theme.primary}33`}} />);
+      for (let i = 0; i < 18; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${unit(i + 19) * 100}%`, top: `${(unit(i + 65) * 100 - frame * params.speed * (10 + i % 9) + 120) % 110 - 5}%`, width: (42 + unit(i + 73) * 66) * scale, height: (42 + unit(i + 73) * 66) * scale, border: `3px solid ${i % 2 ? theme.secondary : theme.primary}dd`, borderRadius: '50%', background: `radial-gradient(circle at 30% 25%, ${theme.secondary}77, ${theme.primary}33 55%, transparent 72%)`, boxShadow: `inset -4px -4px 14px ${theme.primary}55, 0 0 12px ${theme.secondary}44`}} />);
       break;
     case 'glitchBars':
       for (let i = 0; i < 11; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${Math.sin(phase * 3 + i) * 8}%`, top: `${i * 9 + (i % 2) * 2}%`, width: `${45 + (i * 17) % 55}%`, height: `${3 + (i % 4) * 2}px`, background: i % 2 ? theme.primary : theme.tertiary, opacity: 0.3 + Math.abs(Math.sin(phase * 4 + i)) * 0.45, transform: `translateX(${Math.sin(phase * 5 + i) * 26}px)`}} />);
       break;
     case 'starfield':
-      for (let i = 0; i < 30; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${(unit(i + 15) * 100 + frame * params.speed * (i % 2 ? 3 : -2) + 100) % 100}%`, top: `${unit(i + 57) * 100}%`, width: (2 + i % 4) * scale, height: (2 + i % 4) * scale, borderRadius: '50%', backgroundColor: i % 3 ? theme.secondary : '#ffffff', boxShadow: i % 7 === 0 ? `0 0 8px ${theme.primary}` : undefined, opacity: 0.5 + 0.5 * Math.abs(Math.sin(phase + i))}} />);
+      for (let i = 0; i < 64; i++) nodes.push(<div key={i} style={{position: 'absolute', left: `${(unit(i + 15) * 100 + frame * params.speed * (i % 2 ? 3 : -2) + 100) % 100}%`, top: `${unit(i + 57) * 100}%`, width: (7 + i % 7 * 2) * scale, height: (7 + i % 7 * 2) * scale, borderRadius: '50%', backgroundColor: i % 3 ? theme.secondary : '#ffffff', boxShadow: i % 4 === 0 ? `0 0 12px ${theme.primary}` : undefined, opacity: 0.55 + 0.45 * Math.abs(Math.sin(phase + i))}} />);
       break;
     case 'orbitRings':
       for (let i = 0; i < 3; i++) nodes.push(<div key={i} style={{position: 'absolute', left: '50%', top: '50%', width: `${(35 + i * 18) * scale}%`, height: `${(20 + i * 12) * scale}%`, border: `${2 * scale}px solid ${i % 2 ? theme.primary : theme.secondary}aa`, borderRadius: '50%', transform: `translate(-50%, -50%) rotate(${spin * (i % 2 ? -1 : 1) + i * 24}deg)`, boxShadow: `0 0 12px ${theme.primary}33`}} />);
@@ -249,25 +263,28 @@ function makeOverlayEngine(spec: OverlaySpec): Engine<OverlayParams> {
     category: 'overlays',
     name: spec.name,
     params: {
-      opacity: {kind: 'choice', values: opacityValues},
+      opacity: {kind: 'choice', values: getOpacityValues(spec.mode)},
       palette: {kind: 'choice', values: paletteValues},
       scale: {kind: 'choice', values: scaleValues},
       speed: {kind: 'choice', values: speedValues},
       direction: {kind: 'choice', values: directionValues},
     },
-    render: ({params, frame, durationInFrames, children}) => (
-      <AbsoluteFill style={{overflow: 'hidden', pointerEvents: 'none'}}>
-        <AbsoluteFill>{children}</AbsoluteFill>
-        <AbsoluteFill
-          data-fx-overlay-root={spec.id}
-          data-fx-overlay-opacity={params.opacity}
-          data-fx-overlay-covers-base="false"
-          style={{...fullFrame, opacity: params.opacity, mixBlendMode: 'screen'}}
-        >
-          <OverlayVisual mode={spec.mode} params={params} frame={frame} durationInFrames={durationInFrames} />
+    render: ({params, frame, durationInFrames, children}) => {
+      const blendMode: React.CSSProperties['mixBlendMode'] = spec.mode === 'vignette' ? 'multiply' : 'screen';
+      return (
+        <AbsoluteFill style={{overflow: 'hidden', pointerEvents: 'none'}}>
+          <AbsoluteFill>{children}</AbsoluteFill>
+          <AbsoluteFill
+            data-fx-overlay-root={spec.id}
+            data-fx-overlay-opacity={params.opacity}
+            data-fx-overlay-covers-base="false"
+            style={{...fullFrame, opacity: params.opacity, mixBlendMode: blendMode}}
+          >
+            <OverlayVisual mode={spec.mode} params={params} frame={frame} durationInFrames={durationInFrames} />
+          </AbsoluteFill>
         </AbsoluteFill>
-      </AbsoluteFill>
-    ),
+      );
+    },
   };
 }
 

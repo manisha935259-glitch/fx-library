@@ -3,6 +3,8 @@ import React from 'react';
 import {Composition} from 'remotion';
 import {TestStill} from './TestStill';
 import {FXPreview} from './FXPreview';
+import {OverlayPixelAudit} from './OverlayPixelAudit';
+import {countVariants} from './fx';
 
 export const Root: React.FC = () => {
   return (
@@ -23,6 +25,14 @@ export const Root: React.FC = () => {
         width={1280}
         height={720}
         defaultProps={{category: 'transitions', variantId: 'fade-00000'}}
+      />
+      <Composition
+        id="OverlayPixelAudit"
+        component={OverlayPixelAudit}
+        durationInFrames={countVariants('overlays')}
+        fps={30}
+        width={1280}
+        height={720}
       />
     </>
   );
