@@ -12,6 +12,7 @@ import {specialTransitionEngines} from './transitions/special';
 import {maskEngines} from './masks';
 import {overlayEngines} from './overlays';
 import {motionEngines} from './motion';
+import {cameraEngines} from './camera';
 
 registerEngine(fadeEngine);
 registerEngine(slideEngine);
@@ -32,8 +33,11 @@ for (const engine of overlayEngines) {
 for (const engine of motionEngines) {
   registerEngine(engine);
 }
+for (const engine of cameraEngines) {
+  registerEngine(engine);
+}
 
-export const FX_LIBRARY_VERSION = '0.5.0-part5';
+export const FX_LIBRARY_VERSION = '0.5.5-part5.5';
 
 export {CATEGORIES} from './core/types';
 export type {Category, Engine, EngineRenderProps, ParamDef, ParamValue, Params, Variant} from './core/types';
@@ -80,3 +84,5 @@ export {overlayEngines, OVERLAY_ENGINE_COUNT} from './overlays';
 export type {OverlayParams} from './overlays';
 export {motionEngines, MOTION_ENGINE_COUNT, MOTION_FONT_STACK} from './motion';
 export type {MotionParams} from './motion';
+export {cameraEngines, CAMERA_ENGINE_COUNT, CAMERA_FONT_STACK} from './camera';
+export type {CameraParams} from './camera';

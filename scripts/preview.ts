@@ -45,6 +45,7 @@ type Thumbnail = {label: string; base64: string; hash: string};
 type RenderedTile = {variant: Variant; thumbnails: Thumbnail[]; hash: string};
 type PixelStatus = 'INVISIBLE' | 'TOO STRONG' | 'OK';
 type PixelAuditRow = {engineId: string; variantId: string; visible: boolean; status: PixelStatus};
+type PixelAuditCategory = 'overlays' | 'motion' | 'camera';
 
 function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode} {
   const values = new Map<string, string>();
@@ -72,7 +73,8 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   }
   const rawAuditPerEngine = values.get('audit-per-engine') ?? String(DEFAULT_AUDIT_PER_ENGINE);
   const auditPerEngine = Number(rawAuditPerEngine);
-  const maxAuditPerEngine = Math.min(MAX_AUDIT_PER_ENGINE, ...listEngines(category === 'motion' ? 'motion' : 'overlays').map(countEngineVariants));
+  const auditCategory = category === 'motion' || category === 'camera' ? category : 'overlays';
+  const maxAuditPerEngine = Math.min(MAX_AUDIT_PER_ENGINE, ...listEngines(auditCategory).map(countEngineVariants));
   if (!Number.isInteger(auditPerEngine) || auditPerEngine < 1 || auditPerEngine > maxAuditPerEngine) {
     throw new Error(`Audit per engine must be a whole number from 1 to ${maxAuditPerEngine}, got: ${rawAuditPerEngine}`);
   }
@@ -80,8 +82,8 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   if (rawMode !== 'contact' && rawMode !== 'text-test') {
     throw new Error(`Unknown preview mode "${rawMode}". Valid: contact, text-test`);
   }
-  if (rawMode === 'text-test' && category !== 'motion') {
-    throw new Error('The text-test mode must target --category motion.');
+  if (rawMode === 'text-test' && category !== 'motion' && category !== 'camera') {
+    throw new Error('The text-test mode must target --category motion or --category camera.');
   }
   return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine, mode: rawMode};
 }
@@ -117,7 +119,7 @@ function escapeXml(value: string): string {
 }
 
 function makeContactSheet(tiles: RenderedTile[], seed: string, category: Category, visibleScores?: ReadonlyMap<string, string>): string {
-  const isLargeSheet = category === 'overlays' || category === 'motion';
+  const isLargeSheet = category === 'overlays' || category === 'motion' || category === 'camera';
   const columns = isLargeSheet ? (category === 'motion' ? MOTION_COLUMNS : OVERLAY_COLUMNS) : STANDARD_COLUMNS;
   const tileWidth = isLargeSheet ? (category === 'motion' ? MOTION_TILE_WIDTH : OVERLAY_TILE_WIDTH) : STANDARD_TILE_WIDTH;
   const tileHeight = isLargeSheet ? (category === 'motion' ? MOTION_TILE_HEIGHT : OVERLAY_TILE_HEIGHT) : STANDARD_TILE_HEIGHT;
@@ -224,7 +226,7 @@ function measurePixelDifference(withOverlayBuffer: Buffer, baseBuffer: Buffer): 
 
 type IndexedAuditVariant = {frame: number; variant: Variant};
 
-function collectAuditVariants(category: 'overlays' | 'motion', seed: string, perEngine: number): IndexedAuditVariant[] {
+function collectAuditVariants(category: PixelAuditCategory, seed: string, perEngine: number): IndexedAuditVariant[] {
   const samples: IndexedAuditVariant[] = [];
   let frameOffset = 0;
   for (const engine of listEngines(category)) {
@@ -244,7 +246,7 @@ function collectAuditVariants(category: 'overlays' | 'motion', seed: string, per
 }
 
 function makePixelAuditReport(
-  category: 'overlays' | 'motion',
+  category: PixelAuditCategory,
   rows: PixelAuditRow[],
   seed: string,
   perEngine: number,
@@ -281,7 +283,7 @@ function makePixelAuditReport(
     ...summary.map((row) => `| ${row.engineId} | ${row.tested} | ${row.visible} | ${row.invisible} | ${row.tooStrong} | ${row.okay} |`),
   ];
   const markdown = [
-    `# ${category === 'motion' ? 'Motion graphics' : 'Overlay'} pixel visibility audit`,
+    `# ${category === 'motion' ? 'Motion graphics' : category === 'camera' ? 'Camera' : 'Overlay'} pixel visibility audit`,
     '',
     `Compared ${perEngine} seeded samples per engine (${rows.length} variants total) at progress frames ${config.progressFrames.join('/')} against the same colourful A-scene without the effect. Render size: 480×270. Seed: ${seed}.`,
     `A variant counts as visible if ANY progress point reaches mean RGB difference ≥ ${(config.meanDifferenceVisible * 100).toFixed(2)}%, OR if at least ${config.minimumChangedBlocks} separate ${config.localBlockSize}×${config.localBlockSize} blocks each have ≥ ${(config.changedPixelSharePerBlock * 100).toFixed(0)}% of pixels changed by ≥ ${(config.changedPixelDifference * 100).toFixed(0)}% per pixel. The mean threshold is unchanged from the prior audit; the block test catches thin lines and sparse shapes without relaxing it.`,
@@ -297,7 +299,7 @@ function makePixelAuditReport(
 }
 
 async function runCategoryPixelAudit(
-  category: 'overlays' | 'motion',
+  category: PixelAuditCategory,
   serveUrl: string,
   browser: Awaited<ReturnType<typeof openBrowser>>,
   seed: string,
@@ -342,7 +344,7 @@ async function runCategoryPixelAudit(
 
   const auditComposition = await selectComposition({
     serveUrl,
-    id: category === 'motion' ? 'MotionPixelAudit' : 'OverlayPixelAudit',
+    id: category === 'motion' ? 'MotionPixelAudit' : category === 'camera' ? 'CameraPixelAudit' : 'OverlayPixelAudit',
     inputProps: {},
     puppeteerInstance: browser,
     logLevel: 'error',
@@ -464,12 +466,12 @@ function makeTextTestPage(images: TextTestImage[], pageNumber: number): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#111827"/><text x="16" y="28" fill="#fff" font-family="Arial,sans-serif" font-size="20" font-weight="700">Motion text test · page ${pageNumber}</text>${tileMarkup.join('')}</svg>`;
 }
 
-async function runMotionTextTest(
+async function runTextTest(
   serveUrl: string,
   browser: Awaited<ReturnType<typeof openBrowser>>,
   seed: string,
 ): Promise<void> {
-  const engines = listEngines('motion');
+  const engineEntries = (['motion', 'camera'] as const).flatMap((category) => listEngines(category).map((engine) => ({category, engine})));
   const imagesDirectory = resolve('out/text-test/images');
   const pagesDirectory = resolve('out/text-test/pages');
   await mkdir(imagesDirectory, {recursive: true});
@@ -481,16 +483,16 @@ async function runMotionTextTest(
     {suffix: 'english', title: 'English · Voyager 1 - 24,000,000 km', text: ENGLISH_TEXT_SAMPLE, label: 'LATIN FONT CHECK'},
   ];
 
-  for (const engine of engines) {
+  for (const {category, engine} of engineEntries) {
     const total = countEngineVariants(engine);
-    const variantIndex = Math.floor(createRng(`${seed}:motion-text-test:${engine.id}`)() * total);
+    const variantIndex = Math.floor(createRng(`${seed}:${category}-text-test:${engine.id}`)() * total);
     const variant = buildVariant(engine, variantIndex);
     const renderText = async (text: string, label: string): Promise<Buffer> => {
       const inputProps = {
-        category: 'motion' as const,
+        category,
         variantId: variant.id,
         showOverlay: true,
-        paramsOverride: {text, label, scale: 1.15, speed: 1.2, placement: 'top'},
+        paramsOverride: {text, label, caption: text, scale: 1.15, speed: 1.2, placement: 'top'},
       };
       const composition = await selectComposition({serveUrl, id: 'FXPreview', inputProps, puppeteerInstance: browser, logLevel: 'error'});
       let result: Buffer | undefined;
@@ -531,12 +533,12 @@ async function runMotionTextTest(
 
     for (const testCase of cases) {
       const buffer = testCase.suffix === 'hindi' ? hindiPng : englishPng;
-      const path = resolve(imagesDirectory, `${engine.id}-${testCase.suffix}.png`);
+      const path = resolve(imagesDirectory, `${category}-${engine.id}-${testCase.suffix}.png`);
       await writeFile(path, buffer);
-      images.push({path, title: `${engine.id} · ${testCase.title}`, buffer});
+      images.push({path, title: `${category} · ${engine.id} · ${testCase.title}`, buffer});
     }
-    reportRows.push(`| ${engine.id} | ${variant.id} | ${hindiDimensions.width}×${hindiDimensions.height} | ${(tofu.meanDifference * 100).toFixed(3)}% | ${tofu.changedPixels} | PASS |`);
-    console.log(`Text-tested ${engine.id}: Hindi + conjuncts, English, tofu comparison PASS (${(tofu.meanDifference * 100).toFixed(3)}% mean difference).`);
+    reportRows.push(`| ${category} | ${engine.id} | ${variant.id} | ${hindiDimensions.width}×${hindiDimensions.height} | ${(tofu.meanDifference * 100).toFixed(3)}% | ${tofu.changedPixels} | PASS |`);
+    console.log(`Text-tested ${category}/${engine.id}: Hindi + conjuncts, English, tofu comparison PASS (${(tofu.meanDifference * 100).toFixed(3)}% mean difference).`);
   }
 
   for (let index = 0; index < images.length; index += 4) {
@@ -545,19 +547,19 @@ async function runMotionTextTest(
     await writeFile(resolve(pagesDirectory, `page-${String(pageNumber).padStart(3, '0')}.svg`), makeTextTestPage(pageImages, pageNumber), 'utf8');
   }
   const report = [
-    '# Motion text rendering test',
+    '# Motion and camera text rendering test',
     '',
-    `Rendered all ${engines.length} motion engines at 100% progress. Each image is full-size 1280×720 PNG; pages group four images in 2×2 layout. Seed: ${seed}.`,
+    `Rendered all ${engineEntries.length} text-bearing motion and camera engines at 100% progress. Each image is full-size 1280×720 PNG; pages group four images in 2×2 layout. Seed: ${seed}.`,
     `Hindi sample: “${HINDI_TEXT_SAMPLE.replace(/\n/g, ' / ')}”. English sample: “${ENGLISH_TEXT_SAMPLE}”.`,
     'The browser checked both required system fonts with `document.fonts.check`; each Hindi image was also compared to the same graphic with every non-space text code point replaced by U+10FFFF.',
     '',
-    '| Engine | Variant | Image size | Hindi vs tofu mean RGB difference | Changed pixels | Tofu check |',
-    '|---|---|---:|---:|---:|---|',
+    '| Category | Engine | Variant | Image size | Hindi vs tofu mean RGB difference | Changed pixels | Tofu check |',
+    '|---|---|---|---:|---:|---:|---|',
     ...reportRows,
     '',
   ].join('\n');
   await writeFile(resolve('out/text-test/report.md'), report, 'utf8');
-  console.log(`Motion text test complete: ${images.length} PNG images; ${Math.ceil(images.length / 4)} 2×2 pages; full report: out/text-test/report.md`);
+  console.log(`Motion/camera text test complete: ${images.length} PNG images; ${Math.ceil(images.length / 4)} 2×2 pages; full report: out/text-test/report.md`);
 }
 
 async function main(): Promise<void> {
@@ -566,7 +568,7 @@ async function main(): Promise<void> {
   if (categoryCount === 0) {
     throw new Error(`Category "${category}" has no registered variants yet.`);
   }
-  const variants = category === 'overlays' || category === 'motion'
+  const variants = category === 'overlays' || category === 'motion' || category === 'camera'
     ? listEngines(category).map((engine) => {
         const total = countEngineVariants(engine);
         const index = Math.floor(createRng(`${seed}:${engine.id}`)() * total);
@@ -590,7 +592,7 @@ async function main(): Promise<void> {
   try {
     await checkBrowserFonts(browser);
     if (mode === 'text-test') {
-      await runMotionTextTest(serveUrl, browser, seed);
+      await runTextTest(serveUrl, browser, seed);
       return;
     }
     for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
@@ -660,7 +662,7 @@ async function main(): Promise<void> {
     }
     await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
     console.log(`Contact sheet: ${sheetPath}`);
-    if (category === 'overlays' || category === 'motion') {
+    if (category === 'overlays' || category === 'motion' || category === 'camera') {
       const audit = await runCategoryPixelAudit(category, serveUrl, browser, seed, auditPerEngine);
       pixelReport = audit.markdown;
       pixelFailures = audit.failedEngines;

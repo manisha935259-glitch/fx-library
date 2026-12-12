@@ -4,8 +4,8 @@ Reusable Remotion (React + TypeScript) FX library: transitions, masks, overlays,
 motion graphics, and full scene templates — all made with code (CSS, SVG,
 canvas, React). No external image/video/audio files, no paid services.
 
-> Status: **Part 5.1 done** — 30 motion engines now use explicitly installed Latin/Devanagari fonts and script-aware reveals; the workflow includes a Hindi/English text-rendering test mode.
-> Parts 6–7 add templates and the catalog.
+> Status: **Part 5.5 done** — 20 camera-move engines for single photos/clips are registered, sampled, previewed, and included in the font/text-test workflow.
+> Part 5.6 adds sequences; Parts 6–7 add templates and the catalog.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -26,6 +26,7 @@ src/fx/transitions/ 31 transition engines + params                     (Part 2)
 src/fx/masks/       22 distinct CSS mask engines + params              (Part 3)
 src/fx/overlays/    30 translucent CSS/SVG overlay engines + params   (Part 4)
 src/fx/motion/      30 parametric motion-graphics engines (Part 5)
+src/fx/camera/      20 camera moves for one photo/clip (Part 5.5)
 src/fx/templates/   full scene templates combining the above          (Part 6)
 src/fx/index.ts     exports everything
 scripts/            count.ts, build-catalog.ts
@@ -77,13 +78,13 @@ console.log(listVariants('transitions').length); // same as countVariants
 
 ## Part 2.5 preview workflow
 
-The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders selected variants at exact 25%, 50%, and 75% progress and uploads a labelled SVG contact sheet. Overlay and motion sheets use two columns, larger thumbnails, and one representative from every engine; motion examples use the colourful A-scene. The preview script verifies resolved IDs, hashes stills, and fails if more than 25% of tiles are identical. Run it from the repository's Actions tab. From a Node environment, run:
+The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders selected variants at exact 25%, 50%, and 75% progress and uploads a labelled SVG contact sheet. Overlay, motion, and camera sheets use two columns, larger thumbnails, and one representative from every engine; motion/camera examples use the colourful A-scene. The preview script verifies resolved IDs, hashes stills, and fails if more than 25% of tiles are identical. Run it from the repository's Actions tab. From a Node environment, run:
 
 ```bash
 npm run preview -- --category transitions --count 24 --seed 1
 ```
 
-The individual contact-sheet stills are generated under `out/preview/tiles/`; the finished sheet is `out/contact-sheet.svg`. Actions runs a seeded sample of overlay variants, and motion runs additionally sample motion graphics, rendering paired real PNG pixels at 480×270; each audit defaults to 60 samples per engine, configurable from 1 to 250 with `audit_per_engine`. A seed makes engine samples repeatable. Reports list visible, invisible, too-strong, and OK results. Each sampled graphic is compared at 25%, 50%, and 75% against the same colourful A-scene without the effect, and counts visible if the 0.35% mean normalized RGB threshold passes OR at least four 16×16 blocks each have 4% of pixels changed by 6% or more. Actions fails if an engine's invisible rate exceeds 10%; contact sheets and audit reports upload even when a threshold fails, and the job timeout is 40 minutes. Pixel rendering uses `Math.min(os.cpus().length, 4)` concurrency. Motion text comes from variant params, including preview samples `1977`, `Voyager 1`, and `24,000,000 km`; a Devanagari-capable font stack and wrapping/capped text boxes support long English and Hindi copy. `npm run check:motion` checks long text at 1080×1920 and 1920×1080. Transitions, masks, and overlays use colourful A/B test scenes; motion graphics layer over colourful Scene A.
+The individual contact-sheet stills are generated under `out/preview/tiles/`; the finished sheet is `out/contact-sheet.svg`. Actions runs seeded samples for overlays and selected motion/camera categories, rendering paired real PNG pixels at 480×270; each audit defaults to 60 samples per engine, configurable from 1 to 250 with `audit_per_engine`. A seed makes engine samples repeatable. Reports list visible, invisible, too-strong, and OK results. Each sampled graphic is compared at 25%, 50%, and 75% against the same colourful A-scene without the effect, and counts visible if the 0.35% mean normalized RGB threshold passes OR at least four 16×16 blocks each have 4% of pixels changed by 6% or more. Actions fails if an engine's invisible rate exceeds 10%; contact sheets and audit reports upload even when a threshold fails, and the job timeout is 40 minutes. Pixel rendering uses `Math.min(os.cpus().length, 4)` concurrency. Motion text comes from variant params, including preview samples `1977`, `Voyager 1`, and `24,000,000 km`; a Devanagari-capable font stack and wrapping/capped text boxes support long English and Hindi copy. `npm run check:motion` checks long text at 1080×1920 and 1920×1080. Transitions, masks, and overlays use colourful A/B test scenes; motion graphics layer over colourful Scene A.
 
 ## Part 2 transition engines
 
@@ -117,7 +118,11 @@ The motion category contains **30 distinct engines** with **69,120 indexed varia
 
 The Actions workflow installs `fonts-noto-core` and `fonts-liberation` before browser rendering. Motion graphics and the preview composition share the `Noto Sans Devanagari` / `Liberation Sans` stack. The browser logs and requires `document.fonts.check()` for both families. Per-letter text animations detect Devanagari automatically and reveal whole words; Latin text keeps grapheme-level animation.
 
-Set the workflow `mode` input to **text-test** to render, for every motion engine, full-size 1280×720 Hindi (including `क्ष त्र ज्ञ श्र द्य`) and English (`Voyager 1 - 24,000,000 km`) images at 100% progress. The run also compares each Hindi render with a same-engine image using deliberate U+10FFFF missing glyphs; a near-identical image fails the tofu check. PNGs are saved under `out/text-test/images/`, with four-image 2×2 SVG pages under `out/text-test/pages/`; the workflow artifact contains the whole folder.
+Set the workflow `mode` input to **text-test** to render, for every motion and camera engine, full-size 1280×720 Hindi (including `क्ष त्र ज्ञ श्र द्य`) and English (`Voyager 1 - 24,000,000 km`) images at 100% progress. The run also compares each Hindi render with a same-engine image using deliberate U+10FFFF missing glyphs; a near-identical image fails the tofu check. PNGs are saved under `out/text-test/images/`, with four-image 2×2 SVG pages under `out/text-test/pages/`; the workflow artifact contains the whole folder.
+
+## Part 5.5 camera
+
+The camera category contains **20 engines** and **327,680 variants**. It animates one image/video input supplied as `children`: documentary Ken Burns, push/pull, drift, handheld, rack focus, blur/speed-ramp zoom, whip pan, 3D tilt/rotate, perspective slide, 3-layer parallax, dolly zoom, orbit, Dutch tilt, vertical/diagonal pans, snap zoom, and pan/focus. Each engine uses start/end scale, pan direction/distance, easing, blur, tilt, perspective, shake, duration, and an input caption. Overscan is calculated from the frame dimensions and current transform to keep picture coverage; `check:motion` samples 25/50/75% for motion and positive edge-coverage margin. Camera captions use the shared Noto Sans Devanagari/Liberation Sans stack and participate in the workflow text-test mode.
 
 ## Test still composition
 

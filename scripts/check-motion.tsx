@@ -45,7 +45,7 @@ function renderMarkup(engine: Engine, variant: Variant, frame: number, category:
     width: dimensions.width,
     height: dimensions.height,
     from: sceneA,
-    children: category === 'motion' ? sceneA : sceneB,
+    children: category === 'motion' || category === 'camera' ? sceneA : sceneB,
   });
   return renderToStaticMarkup(React.createElement(React.Fragment, null, result));
 }
@@ -105,13 +105,14 @@ function checkLongTextContainment(): string[] {
     {name: 'portrait 1080×1920', width: 1080, height: 1920},
     {name: 'landscape 1920×1080', width: 1920, height: 1080},
   ];
-  const styleAttribute = /data-motion-text="true"[^>]*style="([^"]*)"/g;
-  for (const engine of listEngines('motion')) {
-    const variant = sampleVariant(engine, createRng(`long-text:${engine.id}`));
+  const styleAttribute = /data-(?:motion|camera)-text="true"[^>]*style="([^"]*)"/g;
+  const textEngines = (['motion', 'camera'] as const).flatMap((category) => listEngines(category).map((engine) => ({category, engine})));
+  for (const {category, engine} of textEngines) {
+    const variant = sampleVariant(engine, createRng(`long-text:${category}:${engine.id}`));
     for (const text of [longEnglish, longHindi]) {
-      const longVariant = {...variant, params: {...variant.params, text, label: text}} as Variant;
+      const longVariant = {...variant, params: {...variant.params, text, label: text, caption: text}} as Variant;
       for (const size of cases) {
-        const markup = renderMarkup(engine, longVariant, 50, 'motion', size);
+        const markup = renderMarkup(engine, longVariant, 50, category, size);
         const elements = [...markup.matchAll(styleAttribute)];
         if (elements.length === 0) {
           failures.push(`${engine.id}/${size.name}: no marked text elements`);
@@ -148,31 +149,41 @@ function checkLongTextContainment(): string[] {
       }
     }
   }
-  console.log(`Long-text containment: tested ${listEngines('motion').length} engines with long English + Hindi text at 1080×1920 and 1920×1080.`);
+  console.log(`Long-text containment: tested ${textEngines.length} motion/camera engines with long English + Hindi text at 1080×1920 and 1920×1080.`);
   return failures;
 }
 
 function checkEngine(engine: Engine, category: Category): {dead: number; examples: string[]} {
   const rng = createRng(`motion-check:${engine.id}`);
-  const framesToCheck = category === 'overlays' || category === 'motion' ? [25, 50, 75] : CHECK_FRAMES;
+  const framesToCheck = category === 'overlays' || category === 'motion' || category === 'camera' ? [25, 50, 75] : CHECK_FRAMES;
   let dead = 0;
   const examples: string[] = [];
   for (let sample = 0; sample < SAMPLE_COUNT; sample++) {
     const variant = sampleVariant(engine, rng);
     const frames = framesToCheck.map((frame) => renderMarkup(engine, variant, frame, category));
     const middleThreeSame = frames[0] === frames[1] && frames[1] === frames[2];
-    const endpointsSame = category !== 'overlays' && category !== 'motion' && frames[0] === frames[4];
+    const endpointsSame = category !== 'overlays' && category !== 'motion' && category !== 'camera' && frames[0] === frames[4];
     const motionMissing = category === 'motion' && frames.some((markup) => !markup.includes('data-motion-root=') || Number(/data-motion-shape-count="(\d+)"/.exec(markup)?.[1] ?? 0) < 1);
+    const cameraProblem = category === 'camera' && frames.some((markup) => {
+      const shapeCount = Number(/data-camera-shape-count="(\d+)"/.exec(markup)?.[1] ?? 0);
+      const coverageMargin = Number(/data-camera-coverage-margin="([-0-9.]+)"/.exec(markup)?.[1] ?? Number.NaN);
+      const actualScale = Number(/data-camera-scale="([-0-9.]+)"/.exec(markup)?.[1] ?? Number.NaN);
+      const requiredScale = Number(/data-camera-required-scale="([-0-9.]+)"/.exec(markup)?.[1] ?? Number.NaN);
+      return !markup.includes('data-camera-root=') || shapeCount < 1
+        || !Number.isFinite(coverageMargin) || coverageMargin < 0
+        || !Number.isFinite(actualScale) || !Number.isFinite(requiredScale) || actualScale + 0.0001 < requiredScale;
+    });
     const overlayProblem = category === 'overlays'
       ? frames.map(overlaySafetyProblem).find((problem) => problem !== null) ?? null
       : null;
-    if (middleThreeSame || endpointsSame || motionMissing || overlayProblem !== null) {
+    if (middleThreeSame || endpointsSame || motionMissing || cameraProblem || overlayProblem !== null) {
       dead++;
       if (examples.length < 5) {
         const reasons = [
           middleThreeSame ? '25/50/75 identical' : '',
           endpointsSame ? '10/90 identical' : '',
           motionMissing ? 'motion root/shapes missing' : '',
+          cameraProblem ? 'camera root/shapes missing or edge coverage unsafe' : '',
           overlayProblem ?? '',
         ].filter(Boolean).join('; ');
         examples.push(`${variant.id} (${reasons})`);
@@ -208,12 +219,13 @@ const transitions = runCategory('transitions');
 const masks = runCategory('masks');
 const overlays = runCategory('overlays');
 const motion = runCategory('motion');
+const camera = runCategory('camera');
 const scriptAwareFailures = checkScriptAwareTextAnimation();
 const longTextFailures = checkLongTextContainment();
-const totalEngines = transitions.engines + masks.engines + overlays.engines + motion.engines;
-const totalDead = transitions.dead + masks.dead + overlays.dead + motion.dead;
+const totalEngines = transitions.engines + masks.engines + overlays.engines + motion.engines + camera.engines;
+const totalDead = transitions.dead + masks.dead + overlays.dead + motion.dead + camera.dead;
 console.log(`\nALL CHECKED ENGINES DEAD total: ${totalDead} / ${totalEngines * SAMPLE_COUNT} sampled variants`);
-const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...scriptAwareFailures, ...longTextFailures];
+const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...camera.failures, ...scriptAwareFailures, ...longTextFailures];
 if (failures.length > 0) {
   console.error(`Dead-motion threshold exceeded (>2% per engine): ${failures.join(', ')}`);
   process.exitCode = 1;
