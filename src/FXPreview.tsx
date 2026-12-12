@@ -5,7 +5,7 @@ import {useCurrentFrame} from 'remotion';
 import {getEngine, getVariant} from './fx';
 import type {Category} from './fx';
 
-type FXPreviewProps = {category: Category; variantId: string};
+type FXPreviewProps = {category: Category; variantId: string; showOverlay?: boolean};
 type SceneProps = {letter: 'A' | 'B'; background: string; accent: string; detail: string};
 
 const FULL_FRAME: React.CSSProperties = {
@@ -16,7 +16,7 @@ const FULL_FRAME: React.CSSProperties = {
   overflow: 'hidden',
 };
 
-const TestScene: React.FC<SceneProps> = ({letter, background, accent, detail}) => (
+export const TestScene: React.FC<SceneProps> = ({letter, background, accent, detail}) => (
   <div
     style={{
       ...FULL_FRAME,
@@ -121,17 +121,9 @@ const SceneLayer: React.FC<{children: React.ReactNode}> = ({children}) => (
   <div style={{...FULL_FRAME, zIndex: 0}}>{children}</div>
 );
 
-const PlainOverlayScene: React.FC = () => (
-  <div style={{...FULL_FRAME, background: '#23364b', color: '#ffffff', fontFamily: 'Arial, Helvetica, sans-serif'}}>
-    <div style={{position: 'absolute', inset: 0, background: 'linear-gradient(135deg, #263b52, #1d2b40)'}} />
-    <div style={{position: 'absolute', left: 96, top: 82, fontSize: 26, letterSpacing: 5, fontWeight: 700}}>PLAIN TEST SCENE</div>
-    <div style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 76, fontWeight: 800}}>OVERLAY PREVIEW</div>
-    <div style={{position: 'absolute', left: '16%', bottom: '18%', width: 140, height: 140, borderRadius: '50%', background: '#f59f00'}} />
-    <div style={{position: 'absolute', right: '18%', top: '24%', width: 160, height: 160, border: '12px solid #74c0fc', transform: 'rotate(24deg)'}} />
-  </div>
-);
 
-export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId}) => {
+
+export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOverlay = true}) => {
   const frame = useCurrentFrame();
   const variant = getVariant(variantId);
   const engine = getEngine(variant.engineId);
@@ -152,7 +144,14 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId}) => {
       <TestScene letter="B" background="#364fc7" accent="#f06595" detail="#22b8cf" />
     </SceneLayer>
   );
-  const overlayScene = <SceneLayer><PlainOverlayScene /></SceneLayer>;
+  const overlayScene = (
+    <SceneLayer>
+      <TestScene letter="A" background="#e8590c" accent="#ffd43b" detail="#12b886" />
+    </SceneLayer>
+  );
+  if (category === 'overlays' && !showOverlay) {
+    return <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>{overlayScene}</div>;
+  }
   const from = category === 'overlays' ? undefined : sceneA;
   const children = category === 'overlays' ? overlayScene : sceneB;
 

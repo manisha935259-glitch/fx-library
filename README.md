@@ -77,13 +77,13 @@ console.log(listVariants('transitions').length); // same as countVariants
 
 ## Part 2.5 preview workflow
 
-The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders each unique variant at exact 25%, 50%, and 75% progress and uploads a four-column labelled SVG contact sheet as the `contact-sheet` artifact. The preview script verifies the resolved variant ID per render, hashes every still, prints unique-image counts, and fails if more than 25% of tiles are identical. Run it from the repository's Actions tab. From a Node environment, run:
+The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders each selected variant at exact 25%, 50%, and 75% progress and uploads a labelled SVG contact sheet. Overlay sheets use two columns, larger thumbnails, and one representative from each of the 30 engines; all overlay previews are composited over the same colourful A-scene used by transitions. The preview script verifies resolved IDs, hashes stills, and fails if more than 25% of tiles are identical. Run it from the repository's Actions tab. From a Node environment, run:
 
 ```bash
 npm run preview -- --category transitions --count 24 --seed 1
 ```
 
-The individual stills are generated under `out/preview/tiles/`; the finished contact sheet is `out/contact-sheet.svg`. `FXPreview` accepts a category and variant ID. Transitions and masks use the distinct A/B scenes; overlays render on a simple slate test scene so the transparent graphics are easy to inspect. The workflow already offers all five categories for later parts. `TestStill` is also a bright, non-blank shapes-and-title composition.
+The individual contact-sheet stills are generated under `out/preview/tiles/`; the finished sheet is `out/contact-sheet.svg`. Every Actions run also renders a seeded sample of overlay variants at 50% progress with and without the overlay and compares real PNG pixels at 480×270; the default is 100 variants per engine (3,000 total), adjustable from 1 to 250 with the `audit_per_engine` workflow input (capped to keep runs bounded). The same seed makes each engine's sample repeatable. The uploaded `overlay-pixel-audit.md` reports per-engine invisible, too-strong, and OK totals. A variant is invisible below 0.35% mean normalized RGB difference; it is too strong when over 60% of pixels differ by at least 30% per pixel. Actions fails if any engine's invisible rate exceeds 10%, and the job has a 40-minute timeout. `FXPreview` accepts a category and variant ID. Transitions, masks, and overlays use the colourful A/B test scenes. `TestStill` is also a bright, non-blank shapes-and-title composition.
 
 ## Part 2 transition engines
 
@@ -107,7 +107,7 @@ The masks category contains **22 separate mask engines** and **88,000 indexed va
 
 ## Part 4 overlays
 
-The overlays category contains **30 animated engines** and **72,000 indexed variants**. It includes bokeh, grain, scanlines, film gate, light leaks, lens flare, dust, sparkles, confetti, rays, halftone, grids, vignette, frame borders, prisms, waveforms, equalizers, ribbons, weather particles, glitch bars, rings, and a moving spotlight. Each engine varies opacity, palette, scale, speed, and direction; overlay opacity stays at or below 30% so the base picture remains visible. The seeded `FXPreview` renders overlays on its plain test scene at 25%, 50%, and 75%. `npm run check:motion` checks seeded overlay samples for changing frames and for visible, non-opaque overlay layers.
+The overlays category contains **30 animated engines** and **72,000 indexed variants**. It includes bokeh, grain, scanlines, film gate, light leaks, lens flare, dust, sparkles, confetti, rays, halftone, grids, vignette, frame borders, prisms, waveforms, equalizers, ribbons, weather particles, glitch bars, rings, and a moving spotlight. Each engine varies opacity, palette, scale, speed, and direction; opacity ranges are tuned per visual class from 22% for subtle textures to 70% for larger particles and light effects. The seeded `FXPreview` renders overlays over the colourful A-scene at 25%, 50%, and 75%. The markup-only `npm run check:motion` checks seeded samples for changing frames; the Actions pixel-audit composition renders and compares every overlay variant against the unaltered scene.
 
 ## Test still composition
 

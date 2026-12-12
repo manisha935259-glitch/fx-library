@@ -1,12 +1,12 @@
-# .github/workflows/preview.yml — Manually render a seeded transition contact sheet.
-# Run from Actions -> Preview FX variants; download the contact-sheet artifact.
+# .github/workflows/preview.yml — Render seeded FX contact sheets and sampled overlay pixel audits.
+# The overlay report and contact sheets are uploaded even when a visibility threshold fails.
 name: Preview FX variants
 
 on:
   workflow_dispatch:
     inputs:
       category:
-        description: FX category to preview
+        description: FX category to preview (overlay pixel audit always runs)
         required: true
         default: transitions
         type: choice
@@ -17,12 +17,17 @@ on:
           - motion
           - templates
       count:
-        description: Number of unique variants (default 24)
+        description: Number of unique preview variants (default 24)
         required: true
         default: '24'
         type: string
+      audit_per_engine:
+        description: Seeded pixel-audit sample count per overlay engine (default 100)
+        required: true
+        default: '100'
+        type: string
       seed:
-        description: Seed for repeatable random selection
+        description: Seed for repeatable preview and overlay-audit sampling
         required: true
         default: '1'
         type: string
@@ -30,6 +35,7 @@ on:
 jobs:
   preview:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -46,16 +52,24 @@ jobs:
       - name: TypeScript check
         run: npm run build
 
-      - name: Check FX motion and overlay visibility
+      - name: Check FX motion
         run: npm run check:motion
 
-      - name: Render contact sheet
-        run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}"
+      - name: Render selected contact sheet
+        run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
 
-      - name: Upload contact sheet
+      - name: Render overlay sheet and sampled pixel-audit all engines
+        if: inputs.category != 'overlays'
+        run: |
+          cp out/contact-sheet.svg out/contact-sheet-selected.svg
+          npm run preview -- --category overlays --count 30 --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
+
+      - name: Upload preview and overlay pixel-audit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: contact-sheet
-          path: out/contact-sheet.svg
+          name: fx-preview-and-overlay-audit
+          path: |
+            out/contact-sheet*.svg
+            out/overlay-pixel-audit.md
           if-no-files-found: ignore
