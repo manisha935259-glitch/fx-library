@@ -3,7 +3,7 @@
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
-import {applyEasing} from '../core/easing';
+import {getMotionProgress} from '../core/easing';
 
 export type SpinParams = {
   easing: string;
@@ -37,7 +37,7 @@ export const spinEngine: Engine<SpinParams> = {
   },
   render: ({params, frame, durationInFrames, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const eased = applyEasing(params.easing, Math.min(1, Math.max(0, raw)));
+    const eased = getMotionProgress(params.easing, raw);
     const remain = 1 - eased;
     const sign = params.direction === 'cw' ? 1 : -1;
     const angle = sign * params.turns * 360 * remain;

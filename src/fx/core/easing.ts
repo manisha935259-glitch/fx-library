@@ -181,3 +181,18 @@ export function applyEasing(name: string, t: number): number {
   }
   return fn(t);
 }
+
+/**
+ * Turn a timeline fraction into a safe effect progress. A blend of the raw
+ * timeline and the selected easing prevents extreme easing curves from
+ * finishing too early (or remaining nearly invisible) at the preview points.
+ * A lead cap keeps every curve mostly at the start at 10%; all current curves
+ * reach completion by 90%.
+ */
+export function getMotionProgress(name: string, t: number): number {
+  const raw = clamp01(t);
+  const eased = clamp01(applyEasing(name, raw));
+  const blended = raw * 0.75 + eased * 0.25;
+  const normalized = blended / 0.85;
+  return clamp01(Math.min(normalized, raw * 2));
+}

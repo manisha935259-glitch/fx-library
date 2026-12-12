@@ -4,7 +4,7 @@
 import React from 'react';
 import {AbsoluteFill} from 'remotion';
 import type {Engine} from '../core/types';
-import {applyEasing} from '../core/easing';
+import {getMotionProgress} from '../core/easing';
 
 export type SpecialTransitionParams = {
   easing: string;
@@ -58,7 +58,8 @@ const colorValues = [
   '#000000', '#ffffff', '#ff3344', '#12b886',
   '#4263eb', '#be4bdb', '#15aabf', '#fcc419',
 ] as const;
-const strengthValues = [1, 1.25, 1.5, 2, 3] as const;
+// Mild strength values preserve a visible middle transition instead of saturating by 25%.
+const strengthValues = [0.85, 0.9, 1, 1.1, 1.25] as const;
 const edgeValues = ['soft', 'clean', 'bold', 'feather'] as const;
 
 function polygonFor(mode: TransitionMode, p: number, strength: number): string {
@@ -76,10 +77,10 @@ function polygonFor(mode: TransitionMode, p: number, strength: number): string {
       return `polygon(50% ${50 - radius}%, ${50 + radius}% 50%, 50% ${50 + radius}%, ${50 - radius}% 50%)`;
     }
     case 'diagonal':
-      return `polygon(0 0, ${q}% 0, 100% ${q}%, 100% 100%, ${100 - q}% 100%, 0 ${100 - q}%)`;
+      return `polygon(0 0, ${q}% 0, 0 ${q}%)`;
     case 'iris':
     case 'circleOut':
-      return `circle(${q * Math.SQRT2}% at 50% 50%)`;
+      return `circle(${q * 0.7}% at 50% 50%)`;
     case 'corner':
       return `inset(0 ${100 - q}% ${100 - q}% 0)`;
     case 'splitVertical':
@@ -129,9 +130,10 @@ function makeEngine(spec: TransitionSpec): Engine<SpecialTransitionParams> {
     },
     render: ({params, frame, durationInFrames, width, height, from, children}) => {
       const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-      const progress = applyEasing(params.easing, Math.min(1, Math.max(0, raw)));
+      const progress = getMotionProgress(params.easing, raw);
       const remain = 1 - progress;
-      const revealProgress = Math.min(1, progress * params.strength);
+      // Strength adjusts motion details only; it must not accelerate the mask to completion.
+      const revealProgress = progress;
       const clip = polygonFor(spec.mode, revealProgress, params.strength);
       const blur = params.edge === 'soft' ? 0.5 : params.edge === 'bold' ? 1.5 : params.edge === 'feather' ? 3 : 0;
       let transform = 'none';
