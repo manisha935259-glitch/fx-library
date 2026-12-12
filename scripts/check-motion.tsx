@@ -77,6 +77,26 @@ function overlaySafetyProblem(markup: string): 'overlay missing/invisible' | 'fu
   return null;
 }
 
+function checkScriptAwareTextAnimation(): string[] {
+  const engine = listEngines('motion').find((candidate) => candidate.id === 'perLetterText');
+  if (!engine) return ['perLetterText engine is not registered'];
+  const variant = sampleVariant(engine, createRng('script-aware-text-animation'));
+  const countAnimatedSpans = (text: string): number => {
+    const sample = {...variant, params: {...variant.params, text}} as Variant;
+    const markup = renderMarkup(engine, sample, 50, 'motion');
+    return Math.max(0, (markup.match(/<span\b/g) ?? []).length - 1); // subtract the Scene A test-letter span
+  };
+  const hindiWords = 'क्ष त्र ज्ञ श्र द्य';
+  const hindiSpanCount = countAnimatedSpans(hindiWords);
+  const latinText = 'Voyager 1';
+  const latinSpanCount = countAnimatedSpans(latinText);
+  const failures: string[] = [];
+  if (hindiSpanCount !== 5) failures.push(`Hindi per-letter animation should animate 5 words, got ${hindiSpanCount} spans`);
+  if (latinSpanCount !== Array.from(latinText).length) failures.push(`Latin per-letter animation should animate graphemes, got ${latinSpanCount} spans`);
+  console.log(`Script-aware reveal: Hindi words=${hindiSpanCount}/5; Latin graphemes=${latinSpanCount}/${Array.from(latinText).length}.`);
+  return failures;
+}
+
 function checkLongTextContainment(): string[] {
   const failures: string[] = [];
   const longEnglish = 'A comprehensive exploration report that follows the Voyager mission across the outer planets, through deep space, and into the farthest reaches of the heliosphere. '.repeat(3);
@@ -188,11 +208,12 @@ const transitions = runCategory('transitions');
 const masks = runCategory('masks');
 const overlays = runCategory('overlays');
 const motion = runCategory('motion');
+const scriptAwareFailures = checkScriptAwareTextAnimation();
 const longTextFailures = checkLongTextContainment();
 const totalEngines = transitions.engines + masks.engines + overlays.engines + motion.engines;
 const totalDead = transitions.dead + masks.dead + overlays.dead + motion.dead;
 console.log(`\nALL CHECKED ENGINES DEAD total: ${totalDead} / ${totalEngines * SAMPLE_COUNT} sampled variants`);
-const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...longTextFailures];
+const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...scriptAwareFailures, ...longTextFailures];
 if (failures.length > 0) {
   console.error(`Dead-motion threshold exceeded (>2% per engine): ${failures.join(', ')}`);
   process.exitCode = 1;

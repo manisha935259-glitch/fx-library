@@ -2,10 +2,10 @@
 // Shows an engine's render output between two distinct, absolute full-frame A/B test scenes.
 import React from 'react';
 import {useCurrentFrame} from 'remotion';
-import {getEngine, getVariant} from './fx';
-import type {Category} from './fx';
+import {getEngine, getVariant, MOTION_FONT_STACK} from './fx';
+import type {Category, Params} from './fx';
 
-type FXPreviewProps = {category: Category; variantId: string; showOverlay?: boolean};
+type FXPreviewProps = {category: Category; variantId: string; showOverlay?: boolean; paramsOverride?: Partial<Params>};
 type SceneProps = {letter: 'A' | 'B'; background: string; accent: string; detail: string};
 
 const FULL_FRAME: React.CSSProperties = {
@@ -123,7 +123,7 @@ const SceneLayer: React.FC<{children: React.ReactNode}> = ({children}) => (
 
 
 
-export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOverlay = true}) => {
+export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOverlay = true, paramsOverride}) => {
   const frame = useCurrentFrame();
   const variant = getVariant(variantId);
   const engine = getEngine(variant.engineId);
@@ -156,9 +156,9 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOv
   const children = category === 'overlays' || category === 'motion' ? overlayScene : sceneB;
 
   return (
-    <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>
+    <div style={{...FULL_FRAME, backgroundColor: '#111827', fontFamily: category === 'motion' ? MOTION_FONT_STACK : undefined}}>
       {engine.render({
-        params: variant.params,
+        params: {...variant.params, ...paramsOverride} as typeof variant.params,
         frame,
         durationInFrames: 101,
         width: 1280,

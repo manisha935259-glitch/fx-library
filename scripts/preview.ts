@@ -7,11 +7,13 @@ import * as os from 'node:os';
 import {bundle} from '@remotion/bundler';
 import {openBrowser, renderFrames, selectComposition} from '@remotion/renderer';
 import {PNG} from 'pngjs';
-import {buildVariant, CATEGORIES, countEngineVariants, countVariants, createRng, listEngines, listVariants} from '../src/fx';
+import {buildVariant, CATEGORIES, countEngineVariants, countVariants, createRng, listEngines, listVariants, MOTION_FONT_STACK} from '../src/fx';
 import type {Category, Variant} from '../src/fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from '../src/fx/overlays/auditConfig';
+import {ENGLISH_TEXT_SAMPLE, HINDI_TEXT_SAMPLE, compareHindiToMissingGlyph} from './motion-text-test';
 
 const DEFAULT_CATEGORY: Category = 'transitions';
+type PreviewMode = 'contact' | 'text-test';
 const DEFAULT_COUNT = 24;
 const DEFAULT_SEED = '1';
 const DEFAULT_AUDIT_PER_ENGINE = 60;
@@ -44,7 +46,7 @@ type RenderedTile = {variant: Variant; thumbnails: Thumbnail[]; hash: string};
 type PixelStatus = 'INVISIBLE' | 'TOO STRONG' | 'OK';
 type PixelAuditRow = {engineId: string; variantId: string; visible: boolean; status: PixelStatus};
 
-function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number} {
+function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode} {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const name = args[i];
@@ -74,7 +76,14 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   if (!Number.isInteger(auditPerEngine) || auditPerEngine < 1 || auditPerEngine > maxAuditPerEngine) {
     throw new Error(`Audit per engine must be a whole number from 1 to ${maxAuditPerEngine}, got: ${rawAuditPerEngine}`);
   }
-  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine};
+  const rawMode = values.get('mode') ?? 'contact';
+  if (rawMode !== 'contact' && rawMode !== 'text-test') {
+    throw new Error(`Unknown preview mode "${rawMode}". Valid: contact, text-test`);
+  }
+  if (rawMode === 'text-test' && category !== 'motion') {
+    throw new Error('The text-test mode must target --category motion.');
+  }
+  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine, mode: rawMode};
 }
 
 function sampleUnique<T>(items: readonly T[], count: number, seed: string): T[] {
@@ -410,8 +419,149 @@ async function runCategoryPixelAudit(
   return {rows, markdown: report.markdown, failedEngines: report.failedEngines, visibleScores: report.visibleScores};
 }
 
+async function checkBrowserFonts(browser: Awaited<ReturnType<typeof openBrowser>>): Promise<{devanagari: boolean; latin: boolean}> {
+  const page = await browser.newPage({context: () => null, logLevel: 'error', indent: false, pageIndex: 0, onBrowserLog: null, onLog: () => undefined});
+  try {
+    const html = `<html><head><style>body { font-family: ${MOTION_FONT_STACK}; }</style></head><body><span id="devanagari" style='font-family:"Noto Sans Devanagari",sans-serif'>भारत की अंतरिक्ष यात्रा क्ष त्र ज्ञ श्र द्य</span><span id="latin" style='font-family:"Liberation Sans",sans-serif'>Voyager 1</span></body></html>`;
+    await page.goto({url: `data:text/html,${encodeURIComponent(html)}`, timeout: 30000});
+    const result = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const hindi = document.querySelector('#devanagari')?.textContent ?? '';
+      const latin = document.querySelector('#latin')?.textContent ?? '';
+      return {
+        devanagari: document.fonts.check('24px "Noto Sans Devanagari"', hindi),
+        latin: document.fonts.check('24px "Liberation Sans"', latin),
+      };
+    });
+    console.log(`Browser font check: Noto Sans Devanagari document.fonts.check=${result.devanagari}; Liberation Sans document.fonts.check=${result.latin}; stack=${MOTION_FONT_STACK}`);
+    if (!result.devanagari || !result.latin) {
+      throw new Error(`Required motion font failed browser document.fonts.check (Devanagari=${result.devanagari}, Latin=${result.latin}).`);
+    }
+    return result;
+  } finally {
+    await page.close();
+  }
+}
+
+type TextTestImage = {path: string; title: string; buffer: Buffer};
+
+function missingGlyphText(text: string): string {
+  return Array.from(text, (character) => /\s/u.test(character) ? character : '\u{10FFFF}').join('');
+}
+
+function makeTextTestPage(images: TextTestImage[], pageNumber: number): string {
+  const tileWidth = 1280;
+  const tileHeight = 720;
+  const header = 70;
+  const gutter = 10;
+  const width = tileWidth * 2 + gutter;
+  const height = header + tileHeight * 2 + gutter;
+  const tileMarkup = images.map((image, index) => {
+    const x = (index % 2) * (tileWidth + gutter);
+    const y = header + Math.floor(index / 2) * (tileHeight + gutter);
+    return `<g transform="translate(${x} ${y})"><rect width="${tileWidth}" height="${tileHeight}" fill="#111827"/><image width="${tileWidth}" height="${tileHeight}" href="data:image/png;base64,${image.buffer.toString('base64')}"/><text x="12" y="-12" fill="#fff" font-family="Arial,sans-serif" font-size="22" font-weight="700">${escapeXml(image.title)}</text></g>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#111827"/><text x="16" y="28" fill="#fff" font-family="Arial,sans-serif" font-size="20" font-weight="700">Motion text test · page ${pageNumber}</text>${tileMarkup.join('')}</svg>`;
+}
+
+async function runMotionTextTest(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  seed: string,
+): Promise<void> {
+  const engines = listEngines('motion');
+  const imagesDirectory = resolve('out/text-test/images');
+  const pagesDirectory = resolve('out/text-test/pages');
+  await mkdir(imagesDirectory, {recursive: true});
+  await mkdir(pagesDirectory, {recursive: true});
+  const images: TextTestImage[] = [];
+  const reportRows: string[] = [];
+  const cases = [
+    {suffix: 'hindi', title: 'Hindi · भारत की अंतरिक्ष यात्रा · क्ष त्र ज्ञ श्र द्य', text: HINDI_TEXT_SAMPLE, label: 'HINDI FONT CHECK'},
+    {suffix: 'english', title: 'English · Voyager 1 - 24,000,000 km', text: ENGLISH_TEXT_SAMPLE, label: 'LATIN FONT CHECK'},
+  ];
+
+  for (const engine of engines) {
+    const total = countEngineVariants(engine);
+    const variantIndex = Math.floor(createRng(`${seed}:motion-text-test:${engine.id}`)() * total);
+    const variant = buildVariant(engine, variantIndex);
+    const renderText = async (text: string, label: string): Promise<Buffer> => {
+      const inputProps = {
+        category: 'motion' as const,
+        variantId: variant.id,
+        showOverlay: true,
+        paramsOverride: {text, label, scale: 1.15, speed: 1.2, placement: 'top'},
+      };
+      const composition = await selectComposition({serveUrl, id: 'FXPreview', inputProps, puppeteerInstance: browser, logLevel: 'error'});
+      let result: Buffer | undefined;
+      await renderFrames({
+        serveUrl,
+        composition,
+        inputProps,
+        puppeteerInstance: browser,
+        outputDir: null,
+        frames: [100],
+        imageFormat: 'png',
+        scale: 1,
+        concurrency: RENDER_CONCURRENCY,
+        logLevel: 'error',
+        onFrameBuffer: (buffer, frame) => {
+          if (frame !== 100) throw new Error(`Text-test rendered unexpected frame ${frame}; expected 100% progress.`);
+          result = buffer;
+        },
+        onFrameUpdate: () => undefined,
+        onStart: () => undefined,
+      });
+      if (!result) throw new Error(`Text-test render returned no PNG for ${engine.id}/${label}.`);
+      return result;
+    };
+
+    const hindiPng = await renderText(HINDI_TEXT_SAMPLE, cases[0]!.label);
+    const englishPng = await renderText(ENGLISH_TEXT_SAMPLE, cases[1]!.label);
+    const tofuPng = await renderText(missingGlyphText(HINDI_TEXT_SAMPLE), cases[0]!.label);
+    const hindiDimensions = PNG.sync.read(hindiPng);
+    if (hindiDimensions.width < 960 || hindiDimensions.height < 540) {
+      throw new Error(`Text-test image for ${engine.id} is too small: ${hindiDimensions.width}x${hindiDimensions.height}.`);
+    }
+    const tofu = compareHindiToMissingGlyph(hindiPng, tofuPng);
+    const looksLikeTofu = tofu.meanDifference < 0.001 && tofu.changedPixels < 180;
+    if (looksLikeTofu) {
+      throw new Error(`TOFU CHECK FAILED for ${engine.id}: Hindi and deliberate missing-glyph renders are nearly identical (mean RGB diff ${(tofu.meanDifference * 100).toFixed(4)}%, changed pixels ${tofu.changedPixels}).`);
+    }
+
+    for (const testCase of cases) {
+      const buffer = testCase.suffix === 'hindi' ? hindiPng : englishPng;
+      const path = resolve(imagesDirectory, `${engine.id}-${testCase.suffix}.png`);
+      await writeFile(path, buffer);
+      images.push({path, title: `${engine.id} · ${testCase.title}`, buffer});
+    }
+    reportRows.push(`| ${engine.id} | ${variant.id} | ${hindiDimensions.width}×${hindiDimensions.height} | ${(tofu.meanDifference * 100).toFixed(3)}% | ${tofu.changedPixels} | PASS |`);
+    console.log(`Text-tested ${engine.id}: Hindi + conjuncts, English, tofu comparison PASS (${(tofu.meanDifference * 100).toFixed(3)}% mean difference).`);
+  }
+
+  for (let index = 0; index < images.length; index += 4) {
+    const pageImages = images.slice(index, index + 4);
+    const pageNumber = Math.floor(index / 4) + 1;
+    await writeFile(resolve(pagesDirectory, `page-${String(pageNumber).padStart(3, '0')}.svg`), makeTextTestPage(pageImages, pageNumber), 'utf8');
+  }
+  const report = [
+    '# Motion text rendering test',
+    '',
+    `Rendered all ${engines.length} motion engines at 100% progress. Each image is full-size 1280×720 PNG; pages group four images in 2×2 layout. Seed: ${seed}.`,
+    `Hindi sample: “${HINDI_TEXT_SAMPLE.replace(/\n/g, ' / ')}”. English sample: “${ENGLISH_TEXT_SAMPLE}”.`,
+    'The browser checked both required system fonts with `document.fonts.check`; each Hindi image was also compared to the same graphic with every non-space text code point replaced by U+10FFFF.',
+    '',
+    '| Engine | Variant | Image size | Hindi vs tofu mean RGB difference | Changed pixels | Tofu check |',
+    '|---|---|---:|---:|---:|---|',
+    ...reportRows,
+    '',
+  ].join('\n');
+  await writeFile(resolve('out/text-test/report.md'), report, 'utf8');
+  console.log(`Motion text test complete: ${images.length} PNG images; ${Math.ceil(images.length / 4)} 2×2 pages; full report: out/text-test/report.md`);
+}
+
 async function main(): Promise<void> {
-  const {category, count, seed, auditPerEngine} = readArguments(process.argv.slice(2));
+  const {category, count, seed, auditPerEngine, mode} = readArguments(process.argv.slice(2));
   const categoryCount = countVariants(category);
   if (categoryCount === 0) {
     throw new Error(`Category "${category}" has no registered variants yet.`);
@@ -438,6 +588,11 @@ async function main(): Promise<void> {
   const sheetPath = resolve('out/contact-sheet.svg');
 
   try {
+    await checkBrowserFonts(browser);
+    if (mode === 'text-test') {
+      await runMotionTextTest(serveUrl, browser, seed);
+      return;
+    }
     for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
       const variant = variants[variantIndex];
       if (!variant) {
