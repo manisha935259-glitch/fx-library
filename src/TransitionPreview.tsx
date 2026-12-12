@@ -1,20 +1,27 @@
-// src/TransitionPreview.tsx — Preview one registered transition between two vivid test scenes.
-// Render at frame 15 of 31 for exactly 0.5 normalized progress.
+// src/TransitionPreview.tsx — Render one registered transition between two full-frame, colourful test scenes.
+// The 101-frame timeline makes frames 25, 50, and 75 exact 25%, 50%, and 75% progress points.
 import React from 'react';
-import {AbsoluteFill, useCurrentFrame} from 'remotion';
+import {useCurrentFrame} from 'remotion';
 import {getEngine, getVariant} from './fx';
 
 type TransitionPreviewProps = {variantId: string};
-
 type SceneProps = {letter: 'A' | 'B'; background: string; accent: string; detail: string};
 
+const FULL_FRAME: React.CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  width: '100%',
+  height: '100%',
+  overflow: 'hidden',
+};
+
 const TestScene: React.FC<SceneProps> = ({letter, background, accent, detail}) => (
-  <AbsoluteFill
+  <div
     style={{
+      ...FULL_FRAME,
       background,
       color: '#ffffff',
       fontFamily: 'Arial, Helvetica, sans-serif',
-      overflow: 'hidden',
     }}
   >
     <div
@@ -106,7 +113,11 @@ const TestScene: React.FC<SceneProps> = ({letter, background, accent, detail}) =
         boxShadow: `0 0 0 12px ${detail}55`,
       }}
     />
-  </AbsoluteFill>
+  </div>
+);
+
+const SceneLayer: React.FC<{children: React.ReactNode}> = ({children}) => (
+  <div style={{...FULL_FRAME, zIndex: 0}}>{children}</div>
 );
 
 export const TransitionPreview: React.FC<TransitionPreviewProps> = ({variantId}) => {
@@ -121,23 +132,27 @@ export const TransitionPreview: React.FC<TransitionPreviewProps> = ({variantId})
   }
 
   const sceneA = (
-    <TestScene letter="A" background="#e8590c" accent="#ffd43b" detail="#12b886" />
+    <SceneLayer>
+      <TestScene letter="A" background="#e8590c" accent="#ffd43b" detail="#12b886" />
+    </SceneLayer>
   );
   const sceneB = (
-    <TestScene letter="B" background="#364fc7" accent="#f06595" detail="#22b8cf" />
+    <SceneLayer>
+      <TestScene letter="B" background="#364fc7" accent="#f06595" detail="#22b8cf" />
+    </SceneLayer>
   );
 
   return (
-    <AbsoluteFill style={{backgroundColor: '#111827', overflow: 'hidden'}}>
+    <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>
       {engine.render({
         params: variant.params,
         frame,
-        durationInFrames: 31,
+        durationInFrames: 101,
         width: 1280,
         height: 720,
         from: sceneA,
         children: sceneB,
       })}
-    </AbsoluteFill>
+    </div>
   );
 };

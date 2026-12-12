@@ -18,7 +18,7 @@ export const Root: React.FC = () => {
       <Composition
         id="TransitionPreview"
         component={TransitionPreview}
-        durationInFrames={31}
+        durationInFrames={101}
         fps={30}
         width={1280}
         height={720}

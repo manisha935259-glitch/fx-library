@@ -76,7 +76,7 @@ console.log(listVariants('transitions').length); // same as countVariants
 
 ## Part 2.5 preview workflow
 
-The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders unique variants at the halfway frame and uploads a four-column labelled SVG contact sheet as the `contact-sheet` artifact. Run it from the repository's Actions tab. From a Node environment, run:
+The manual GitHub Actions workflow **Preview FX variants** accepts a category, count (default 24), and seed (default `1`). It renders each unique variant at exact 25%, 50%, and 75% progress and uploads a four-column labelled SVG contact sheet as the `contact-sheet` artifact. The preview script verifies the resolved variant ID per render, hashes every still, prints unique-image counts, and fails if more than 25% of tiles are identical. Run it from the repository's Actions tab. From a Node environment, run:
 
 ```bash
 npm run preview -- --category transitions --count 24 --seed 1

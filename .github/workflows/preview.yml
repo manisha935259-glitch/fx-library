@@ -50,8 +50,9 @@ jobs:
         run: npm run preview -- --category "${{ inputs.category }}" --count "${{ inputs.count }}" --seed "${{ inputs.seed }}"
 
       - name: Upload contact sheet
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: contact-sheet
           path: out/contact-sheet.svg
-          if-no-files-found: error
+          if-no-files-found: ignore
