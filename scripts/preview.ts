@@ -5,13 +5,14 @@ import {appendFile, mkdir, rm, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import * as os from 'node:os';
 import {bundle} from '@remotion/bundler';
-import {openBrowser, renderFrames, renderMedia, selectComposition} from '@remotion/renderer';
+import {openBrowser, renderFrames, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import {PNG} from 'pngjs';
 import {buildVariant, CATEGORIES, countEngineVariants, countVariants, createRng, listEngines, listVariants, MOTION_FONT_STACK} from '../src/fx';
 import type {Category, Engine, Variant} from '../src/fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from '../src/fx/overlays/auditConfig';
 import {ENGLISH_TEXT_SAMPLE, HINDI_TEXT_SAMPLE, compareHindiToMissingGlyph} from './motion-text-test';
 import {CAMERA_AUDIT_PROGRESS_FRAMES} from '../src/CameraPixelAudit';
+import {inspectImagePixels} from './image-audit';
 
 const DEFAULT_CATEGORY: Category = 'transitions';
 type PreviewMode = 'contact' | 'pages' | 'clips' | 'text-test';
@@ -54,7 +55,7 @@ type PixelStatus = 'INVISIBLE' | 'TOO STRONG' | 'OK';
 type PixelAuditRow = {engineId: string; variantId: string; visible: boolean; status: PixelStatus};
 type PixelAuditCategory = 'overlays' | 'motion' | 'camera';
 
-function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode; engineName?: string; clipsPerEngine: number} {
+function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode; engineName?: string; clipsPerEngine: number; limit: number} {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const name = args[i];
@@ -101,7 +102,10 @@ function readArguments(args: string[]): {category: Category; count: number; seed
   if (!Number.isInteger(clipsPerEngine) || clipsPerEngine < 1 || clipsPerEngine > 3) {
     throw new Error(`Clips per engine must be a whole number from 1 to 3, got: ${rawClipsPerEngine}`);
   }
-  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine, mode: rawMode, engineName, clipsPerEngine};
+  const rawLimit = values.get('limit') ?? '0';
+  const limit = Number(rawLimit);
+  if (!Number.isInteger(limit) || limit < 0) throw new Error(`Limit must be a whole number of 0 or more, got: ${rawLimit}`);
+  return {category, count, seed: values.get('seed') ?? DEFAULT_SEED, auditPerEngine, mode: rawMode, engineName, clipsPerEngine, limit};
 }
 
 function sampleUnique<T>(items: readonly T[], count: number, seed: string): T[] {
@@ -157,6 +161,14 @@ function formatParams(params: Variant['params']): string {
 }
 
 type RenderedStill = {label: string; buffer: Buffer};
+type BlankCheckResult = ReturnType<typeof inspectImagePixels> & {name: string};
+
+function logBlankCheck(name: string, compositionId: string, inputProps: Record<string, unknown>, buffer: Buffer): BlankCheckResult {
+  const image = inspectImagePixels(buffer);
+  const result = {...image, name};
+  console.log(`[BLANK CHECK] ${name} composition=${compositionId} captureFrame=0 inputProps=${JSON.stringify(inputProps)} size=${image.width}x${image.height} uniqueColours=${image.uniqueColours} luminanceStdDev=${image.standardDeviation.toFixed(2)} dominantColourShare=${(image.dominantShare * 100).toFixed(3)}% status=${image.blank ? 'BLANK' : 'OK'}`);
+  return result;
+}
 
 async function renderVariantStills(
   serveUrl: string,
@@ -165,6 +177,7 @@ async function renderVariantStills(
   variant: Variant,
   framePoints: readonly {label: string; frame: number}[],
   jpegQuality = 92,
+  scale = 1,
 ): Promise<RenderedStill[]> {
   const inputProps = {category, variantId: variant.id, showOverlay: true};
   const composition = await selectComposition({serveUrl, id: 'FXPreview', inputProps, puppeteerInstance: browser, logLevel: 'error'});
@@ -174,7 +187,7 @@ async function renderVariantStills(
   const buffers = new Map<number, Buffer>();
   await renderFrames({
     serveUrl, composition, inputProps, puppeteerInstance: browser, outputDir: null,
-    frames: framePoints.map((point) => point.frame), imageFormat: 'jpeg', jpegQuality,
+    frames: framePoints.map((point) => point.frame), imageFormat: 'jpeg', jpegQuality, scale,
     concurrency: RENDER_CONCURRENCY, logLevel: 'error',
     onFrameBuffer: (buffer, frame) => { buffers.set(frame, buffer); },
     onFrameUpdate: () => undefined, onStart: () => undefined,
@@ -186,6 +199,38 @@ async function renderVariantStills(
   });
 }
 
+async function checkContactSheetImage(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  svg: string,
+  category: Category,
+  tileCount: number,
+  blankChecks: BlankCheckResult[],
+): Promise<void> {
+  const compositionId = 'FXArtifactImageAudit';
+  const inputProps = {src: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`};
+  const composition = await selectComposition({serveUrl, id: compositionId, inputProps, puppeteerInstance: browser, logLevel: 'error'});
+  const result = await renderStill({serveUrl, composition, inputProps, frame: 0, output: null, imageFormat: 'png', scale: 1, puppeteerInstance: browser, logLevel: 'error'});
+  if (!result.buffer) throw new Error('Contact-sheet raster check returned no image.');
+  blankChecks.push(logBlankCheck('contact-sheet.svg', compositionId, {category, tileCount}, result.buffer));
+}
+
+async function renderPageSelfTest(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  directory: string,
+  blankChecks: BlankCheckResult[],
+): Promise<void> {
+  const compositionId = 'FXPreviewPageSelfTest';
+  const inputProps = {};
+  const composition = await selectComposition({serveUrl, id: compositionId, inputProps, puppeteerInstance: browser, logLevel: 'error'});
+  const result = await renderStill({serveUrl, composition, inputProps, frame: 0, output: null, imageFormat: 'png', scale: 1, puppeteerInstance: browser, logLevel: 'error'});
+  if (!result.buffer) throw new Error('Page self-test render returned no PNG.');
+  const name = '00-selftest.png';
+  await writeFile(resolve(directory, name), result.buffer);
+  blankChecks.push(logBlankCheck(name, compositionId, inputProps, result.buffer));
+}
+
 async function renderPhonePages(
   serveUrl: string,
   browser: Awaited<ReturnType<typeof openBrowser>>,
@@ -193,47 +238,46 @@ async function renderPhonePages(
   seed: string,
   samples: EngineSample[],
   focusedEngine: boolean,
+  blankChecks: BlankCheckResult[],
 ): Promise<void> {
   const directory = resolve('out/pages');
   await mkdir(directory, {recursive: true});
+  await renderPageSelfTest(serveUrl, browser, directory, blankChecks);
   const points = [0, 33, 66, 100].map((frame) => ({label: `${frame}%`, frame}));
   const indexLines = [
     `# ${category} preview pages`,
     '',
     `Seed: ${seed}. Each PNG is 1080 pixels wide and shows one variant at 0%, 33%, 66%, and 100%.`,
     '',
+    '- [Page render self-test](00-selftest.png)',
   ];
-  const pageCompositionProps = await selectComposition({
-    serveUrl, id: 'FXPreviewPage', inputProps: {engineName: '', variantId: '', paramsText: '', frames: []},
-    puppeteerInstance: browser, logLevel: 'error',
-  });
   for (let index = 0; index < samples.length; index++) {
     const sample = samples[index];
     if (!sample) continue;
     const stills = await renderVariantStills(serveUrl, browser, category, sample.variant, points);
     const inputProps = {
+      category,
       engineName: sample.engine.name,
       variantId: sample.variant.id,
       paramsText: formatParams(sample.variant.params),
       frames: stills.map((still) => ({label: still.label, src: `data:image/jpeg;base64,${still.buffer.toString('base64')}`})),
     };
-    let pageBuffer: Buffer | undefined;
-    await renderFrames({
-      serveUrl, composition: pageCompositionProps, inputProps, puppeteerInstance: browser,
-      outputDir: null, frames: [0], imageFormat: 'png', concurrency: RENDER_CONCURRENCY,
-      logLevel: 'error', onFrameBuffer: (buffer, frame) => {
-        if (frame !== 0) throw new Error(`Unexpected preview-page frame ${frame}.`);
-        pageBuffer = buffer;
-      }, onFrameUpdate: () => undefined, onStart: () => undefined,
-    });
-    if (!pageBuffer) throw new Error(`No page image returned for ${sample.variant.id}.`);
+    const compositionId = 'FXPreviewPage';
+    // Select and render with the exact same real props; no empty placeholder props are used.
+    const composition = await selectComposition({serveUrl, id: compositionId, inputProps, puppeteerInstance: browser, logLevel: 'error'});
+    if (composition.props.category !== category || composition.props.engineName !== sample.engine.name || composition.props.variantId !== sample.variant.id) {
+      throw new Error(`Page composition props were not resolved for ${sample.variant.id}: ${JSON.stringify({category: composition.props.category, engineName: composition.props.engineName, variantId: composition.props.variantId})}`);
+    }
+    const result = await renderStill({serveUrl, composition, inputProps, frame: 0, output: null, imageFormat: 'png', scale: 1, puppeteerInstance: browser, logLevel: 'error'});
+    if (!result.buffer) throw new Error(`No PNG returned for phone page ${sample.variant.id}.`);
     const sequence = String(index + 1).padStart(2, '0');
     const filename = focusedEngine
       ? `${sequence}-${sample.engine.id}-${sample.variant.id}.png`
       : `${sequence}-${sample.engine.id}.png`;
-    await writeFile(resolve(directory, filename), pageBuffer);
+    await writeFile(resolve(directory, filename), result.buffer);
+    const shortProps = {category, engineName: sample.engine.name, variantId: sample.variant.id, paramsText: inputProps.paramsText, frameLabels: points.map((point) => point.label)};
+    blankChecks.push(logBlankCheck(filename, compositionId, shortProps, result.buffer));
     indexLines.push(`${sequence}. [${sample.engine.name} · ${sample.variant.id}](${filename}) — ${formatParams(sample.variant.params)}`);
-    console.log(`Rendered phone page ${index + 1}/${samples.length}: ${filename}`);
   }
   await writeFile(resolve(directory, 'index.md'), `${indexLines.join('\n')}\n`, 'utf8');
   console.log(`Phone-readable PNG pages and index: ${directory}`);
@@ -244,6 +288,7 @@ async function renderEngineClips(
   browser: Awaited<ReturnType<typeof openBrowser>>,
   category: Category,
   samples: EngineSample[],
+  blankChecks: BlankCheckResult[],
 ): Promise<void> {
   const directory = resolve('out/clips');
   await mkdir(directory, {recursive: true});
@@ -261,6 +306,12 @@ async function renderEngineClips(
       frameRange: [0, 89], concurrency: RENDER_CONCURRENCY, muted: true,
       overwrite: true, logLevel: 'error',
     });
+    const thumbnails = await renderVariantStills(serveUrl, browser, category, sample.variant, [
+      {label: '0%', frame: 0}, {label: '50%', frame: 45}, {label: '100%', frame: 89},
+    ], 82, 0.5);
+    for (const thumbnail of thumbnails) {
+      blankChecks.push(logBlankCheck(`${filename} thumbnail ${thumbnail.label}`, 'FXPreview', {category, variantId: sample.variant.id, frame: thumbnail.label}, thumbnail.buffer));
+    }
     console.log(`Rendered clip ${index + 1}/${samples.length}: ${filename} (640×360, 3s).`);
   }
   console.log(`MP4 clips: ${directory}`);
@@ -947,7 +998,7 @@ async function runTextTest(
 async function main(): Promise<void> {
   await rm(resolve('out'), {recursive: true, force: true});
   await mkdir(resolve('out'), {recursive: true});
-  const {category, count, seed, auditPerEngine, mode, engineName, clipsPerEngine} = readArguments(process.argv.slice(2));
+  const {category, count, seed, auditPerEngine, mode, engineName, clipsPerEngine, limit} = readArguments(process.argv.slice(2));
   const categoryCount = countVariants(category);
   if (categoryCount === 0) throw new Error(`Category "${category}" has no registered variants yet.`);
   if (mode === 'text-test' && engineName) throw new Error('--engine cannot be combined with --mode text-test.');
@@ -966,6 +1017,8 @@ async function main(): Promise<void> {
     const selectedEngines = selectCategoryEngines(category, engineName);
     const perEngine = mode === 'pages' ? (engineName ? 6 : 1) : clipsPerEngine;
     engineSamples = chooseEngineSamples(category, selectedEngines, perEngine, seed);
+    if (limit > 0) engineSamples = engineSamples.slice(0, limit);
+    console.log(`Render limit: ${limit === 0 ? 'all' : `${limit} of ${engineName ? (mode === 'pages' ? 6 : clipsPerEngine) : selectedEngines.length * perEngine}`}.`);
   }
 
   if (mode === 'clips') {
@@ -978,6 +1031,8 @@ async function main(): Promise<void> {
   const serveUrl = await bundle({entryPoint: resolve('src/index.ts')});
   const browser = await openBrowser('chrome', {logLevel: 'error'});
   const renderedTiles: RenderedTile[] = [];
+  const blankChecks: BlankCheckResult[] = [];
+  let contactDuplicateFailure: string | undefined;
   const stillHashes = new Set<string>();
   const tileHashes = new Set<string>();
   let pixelReport: string | undefined;
@@ -1006,6 +1061,7 @@ async function main(): Promise<void> {
           if (!point) throw new Error(`Missing contact point ${pointIndex}.`);
           const output = resolve(tileDir, `${String(variantIndex + 1).padStart(3, '0')}-${variant.id}-${point.label.replace('%', '')}.jpg`);
           await writeFile(output, still.buffer);
+          blankChecks.push(logBlankCheck(`contact-${variant.id}-${still.label}`, 'FXPreview', {category, variantId: variant.id, frame: still.label}, still.buffer));
           const hash = sha256(still.buffer);
           stillHashes.add(hash);
           thumbnails.push({label: still.label, base64: still.buffer.toString('base64'), hash});
@@ -1017,12 +1073,14 @@ async function main(): Promise<void> {
           console.log(`Rendered ${variantIndex + 1}/${contactVariants.length}: ${variant.id} at ${previewPoints.map((point) => point.label).join(', ')}`);
         }
       }
-      await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
+      const contactSheetSvg = makeContactSheet(renderedTiles, seed, category);
+      await writeFile(sheetPath, contactSheetSvg, 'utf8');
+      await checkContactSheetImage(serveUrl, browser, contactSheetSvg, category, renderedTiles.length, blankChecks);
       console.log(`Contact sheet: ${sheetPath}`);
     } else if (mode === 'pages') {
-      await renderPhonePages(serveUrl, browser, category, seed, engineSamples, Boolean(engineName));
+      await renderPhonePages(serveUrl, browser, category, seed, engineSamples, Boolean(engineName), blankChecks);
     } else if (mode === 'clips') {
-      await renderEngineClips(serveUrl, browser, category, engineSamples);
+      await renderEngineClips(serveUrl, browser, category, engineSamples, blankChecks);
     }
 
     if (category === 'camera') {
@@ -1035,6 +1093,11 @@ async function main(): Promise<void> {
       pixelReport = audit.markdown;
       pixelFailures = audit.failedEngines;
       pixelVisibleScores = audit.visibleScores;
+    }
+    if (mode === 'contact' && pixelVisibleScores) {
+      const scoredSheet = makeContactSheet(renderedTiles, seed, category, pixelVisibleScores);
+      await writeFile(sheetPath, scoredSheet, 'utf8');
+      await checkContactSheetImage(serveUrl, browser, scoredSheet, category, renderedTiles.length, blankChecks);
     }
   } finally {
     await browser.close({silent: true});
@@ -1049,7 +1112,7 @@ async function main(): Promise<void> {
     console.log(`Unique images: ${uniqueStillCount} / ${renderedTiles.length * previewPoints.length} rendered stills.`);
     console.log(`Unique tiles: ${uniqueTileCount} / ${renderedTiles.length}; identical tiles: ${duplicateTileCount}.`);
     if (duplicateTileRate > 0.25) {
-      throw new Error(`Preview self-check failed: ${duplicateTileCount}/${renderedTiles.length} tiles are identical (${(duplicateTileRate * 100).toFixed(1)}%, limit 25%).`);
+      contactDuplicateFailure = `Preview self-check failed: ${duplicateTileCount}/${renderedTiles.length} tiles are identical (${(duplicateTileRate * 100).toFixed(1)}%, limit 25%).`;
     }
   }
 
@@ -1062,12 +1125,26 @@ async function main(): Promise<void> {
       await appendFile(summaryPath, `\n${pixelReport}\n`, 'utf8');
       console.log(`Appended ${category} audit tables to the GitHub Actions run Summary.`);
     }
-    if (mode === 'contact' && pixelVisibleScores) {
-      await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category, pixelVisibleScores), 'utf8');
-      console.log(`Updated contact sheet with per-engine ${category === 'camera' ? 'motion' : 'visibility'} scores: ${sheetPath}`);
-    }
   }
-  console.log(`Preview complete: category=${category}; mode=${mode}; seed=${seed}; engines=${mode === 'contact' ? renderedTiles.length : engineSamples.length}.`);
+  const blankRecords = blankChecks.filter((check) => check.blank);
+  console.log(`Blank-image check: ${blankChecks.length} rendered images analyzed; ${blankRecords.length} BLANK.`);
+  if (blankRecords.length > 0) {
+    console.log('BLANK images:\n' + blankRecords.map((check) => `- ${check.name} (${check.uniqueColours} colours, luma σ=${check.standardDeviation.toFixed(2)}, dominant ${(check.dominantShare * 100).toFixed(3)}%)`).join('\n'));
+  } else {
+    console.log('BLANK images: none.');
+  }
+  const blankSummary = [
+    '',
+    '## Blank-image check',
+    '',
+    `Checked ${blankChecks.length} rendered pages/contact frames/clip thumbnails. **BLANK: ${blankRecords.length}.** A render is BLANK when one colour exceeds 98% of pixels or luminance standard deviation is below 0.5.`,
+    ...(blankRecords.length > 0 ? blankRecords.map((check) => `- **BLANK:** \`${check.name}\` — ${check.uniqueColours} unique colours; luminance σ ${check.standardDeviation.toFixed(2)}; dominant colour ${(check.dominantShare * 100).toFixed(3)}%.`) : ['- No BLANK images.']),
+    '',
+  ].join('\n');
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${blankSummary}\n`, 'utf8');
+  if (blankRecords.length > 0) throw new Error(`Blank image check failed: ${blankRecords.length} BLANK output(s): ${blankRecords.map((check) => check.name).join(', ')}`);
+  if (contactDuplicateFailure) throw new Error(contactDuplicateFailure);
+  console.log(`Preview complete: category=${category}; mode=${mode}; seed=${seed}; limit=${limit}; engines=${mode === 'contact' ? renderedTiles.length : engineSamples.length}.`);
   if (pixelFailures.length > 0) {
     const failureSummary = category === 'camera'
       ? 'STATIC exceeds 10% or EDGE-GAP exceeds 2%'

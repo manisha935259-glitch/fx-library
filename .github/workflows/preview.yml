@@ -33,6 +33,11 @@ on:
         required: true
         default: 1
         type: number
+      limit:
+        description: First N pages or clips to render; zero means all (default 0)
+        required: true
+        default: 0
+        type: number
       engine:
         description: Optional engine display name or ID; pages mode renders six seeded variants
         required: false
@@ -93,9 +98,10 @@ jobs:
           SEED: ${{ inputs.seed }}
           ENGINE: ${{ inputs.engine }}
           CLIPS_PER_ENGINE: ${{ inputs.clips_per_engine }}
+          LIMIT: ${{ inputs.limit }}
           AUDIT_PER_ENGINE: ${{ inputs.audit_per_engine }}
         run: |
-          args=(--category "$CATEGORY" --mode "$MODE" --count "$COUNT" --seed "$SEED" --clips-per-engine "$CLIPS_PER_ENGINE" --audit-per-engine "$AUDIT_PER_ENGINE")
+          args=(--category "$CATEGORY" --mode "$MODE" --count "$COUNT" --seed "$SEED" --clips-per-engine "$CLIPS_PER_ENGINE" --limit "$LIMIT" --audit-per-engine "$AUDIT_PER_ENGINE")
           if [[ -n "$ENGINE" ]]; then args+=(--engine "$ENGINE"); fi
           npm run preview -- "${args[@]}"
 

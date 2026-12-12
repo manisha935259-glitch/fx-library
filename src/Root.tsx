@@ -6,7 +6,7 @@ import {FXPreview} from './FXPreview';
 import {OverlayPixelAudit} from './OverlayPixelAudit';
 import {MotionPixelAudit} from './MotionPixelAudit';
 import {CameraPixelAudit, CAMERA_AUDIT_PROGRESS_FRAMES} from './CameraPixelAudit';
-import {PreviewPage} from './PreviewPage';
+import {ArtifactImageAudit, PreviewPage, PreviewPageSelfTest} from './PreviewPage';
 import type {PreviewPageProps} from './PreviewPage';
 import {countVariants} from './fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from './fx/overlays/auditConfig';
@@ -38,7 +38,24 @@ export const Root: React.FC = () => {
         fps={30}
         width={1080}
         height={920}
-        defaultProps={{engineName: '', variantId: '', paramsText: '', frames: []} satisfies PreviewPageProps}
+        defaultProps={{category: '', engineName: '', variantId: '', paramsText: '', frames: []} satisfies PreviewPageProps}
+      />
+      <Composition
+        id="FXArtifactImageAudit"
+        component={ArtifactImageAudit}
+        durationInFrames={1}
+        fps={30}
+        width={1280}
+        height={720}
+        defaultProps={{src: ''}}
+      />
+      <Composition
+        id="FXPreviewPageSelfTest"
+        component={PreviewPageSelfTest}
+        durationInFrames={1}
+        fps={30}
+        width={1080}
+        height={920}
       />
       <Composition
         id="OverlayPixelAudit"
