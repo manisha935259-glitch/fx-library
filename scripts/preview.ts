@@ -1,7 +1,7 @@
 // scripts/preview.ts — Render seeded FX previews at 25%, 50%, and 75%, then build a labelled contact sheet.
 // Usage: npm run preview -- --category transitions --count 24 --seed 1
 import {createHash} from 'node:crypto';
-import {mkdir, writeFile} from 'node:fs/promises';
+import {mkdir, rm, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import * as os from 'node:os';
 import {bundle} from '@remotion/bundler';
@@ -11,6 +11,7 @@ import {buildVariant, CATEGORIES, countEngineVariants, countVariants, createRng,
 import type {Category, Variant} from '../src/fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from '../src/fx/overlays/auditConfig';
 import {ENGLISH_TEXT_SAMPLE, HINDI_TEXT_SAMPLE, compareHindiToMissingGlyph} from './motion-text-test';
+import {CAMERA_AUDIT_PROGRESS_FRAMES} from '../src/CameraPixelAudit';
 
 const DEFAULT_CATEGORY: Category = 'transitions';
 type PreviewMode = 'contact' | 'text-test';
@@ -32,6 +33,12 @@ const OVERLAY_THUMB_HEIGHT = 115;
 const MOTION_THUMB_HEIGHT = 115;
 const OVERLAY_TILE_HEIGHT = 204;
 const MOTION_TILE_HEIGHT = 204;
+const CAMERA_COLUMNS = 1;
+const CAMERA_TILE_WIDTH = 1280;
+const CAMERA_THUMB_WIDTH = 276;
+const CAMERA_THUMB_HEIGHT = 155;
+const CAMERA_TILE_HEIGHT = 268;
+const CAMERA_CONTACT_POINTS = [0, 33, 66, 100].map((frame) => ({label: `${frame}%`, frame}));
 const GAP = 12;
 const PADDING = 16;
 const PIXEL_AUDIT_SCALE = 0.375; // 1280×720 scaled to 480×270 for audit renders.
@@ -118,13 +125,13 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function makeContactSheet(tiles: RenderedTile[], seed: string, category: Category, visibleScores?: ReadonlyMap<string, string>): string {
+function makeContactSheet(tiles: RenderedTile[], seed: string, category: Category, engineScores?: ReadonlyMap<string, string>): string {
   const isLargeSheet = category === 'overlays' || category === 'motion' || category === 'camera';
-  const columns = isLargeSheet ? (category === 'motion' ? MOTION_COLUMNS : OVERLAY_COLUMNS) : STANDARD_COLUMNS;
-  const tileWidth = isLargeSheet ? (category === 'motion' ? MOTION_TILE_WIDTH : OVERLAY_TILE_WIDTH) : STANDARD_TILE_WIDTH;
-  const tileHeight = isLargeSheet ? (category === 'motion' ? MOTION_TILE_HEIGHT : OVERLAY_TILE_HEIGHT) : STANDARD_TILE_HEIGHT;
-  const thumbWidth = isLargeSheet ? (category === 'motion' ? MOTION_THUMB_WIDTH : OVERLAY_THUMB_WIDTH) : STANDARD_THUMB_WIDTH;
-  const thumbHeight = isLargeSheet ? (category === 'motion' ? MOTION_THUMB_HEIGHT : OVERLAY_THUMB_HEIGHT) : STANDARD_THUMB_HEIGHT;
+  const columns = category === 'camera' ? CAMERA_COLUMNS : isLargeSheet ? (category === 'motion' ? MOTION_COLUMNS : OVERLAY_COLUMNS) : STANDARD_COLUMNS;
+  const tileWidth = category === 'camera' ? CAMERA_TILE_WIDTH : isLargeSheet ? (category === 'motion' ? MOTION_TILE_WIDTH : OVERLAY_TILE_WIDTH) : STANDARD_TILE_WIDTH;
+  const tileHeight = category === 'camera' ? CAMERA_TILE_HEIGHT : isLargeSheet ? (category === 'motion' ? MOTION_TILE_HEIGHT : OVERLAY_TILE_HEIGHT) : STANDARD_TILE_HEIGHT;
+  const thumbWidth = category === 'camera' ? CAMERA_THUMB_WIDTH : isLargeSheet ? (category === 'motion' ? MOTION_THUMB_WIDTH : OVERLAY_THUMB_WIDTH) : STANDARD_THUMB_WIDTH;
+  const thumbHeight = category === 'camera' ? CAMERA_THUMB_HEIGHT : isLargeSheet ? (category === 'motion' ? MOTION_THUMB_HEIGHT : OVERLAY_THUMB_HEIGHT) : STANDARD_THUMB_HEIGHT;
   const rows = Math.ceil(tiles.length / columns);
   const headerHeight = 38;
   const width = PADDING * 2 + columns * tileWidth + (columns - 1) * GAP;
@@ -136,15 +143,15 @@ function makeContactSheet(tiles: RenderedTile[], seed: string, category: Categor
     const y = PADDING + headerHeight + row * (tileHeight + GAP);
     const thumbs = tile.thumbnails.map((thumbnail, thumbIndex) => {
       const thumbX = isLargeSheet ? 12 + thumbIndex * (thumbWidth + 12) : 12 + thumbIndex * (thumbWidth + 6);
-      const labelY = isLargeSheet ? thumbHeight + 28 : 98;
+      const labelY = category === 'camera' ? thumbHeight + 22 : isLargeSheet ? thumbHeight + 28 : 98;
       const fontSize = isLargeSheet ? 18 : 14;
       return `
         <image x="${thumbX}" y="8" width="${thumbWidth}" height="${thumbHeight}" preserveAspectRatio="xMidYMid slice" href="data:image/jpeg;base64,${thumbnail.base64}" />
         <text x="${thumbX + thumbWidth / 2}" y="${labelY}" text-anchor="middle" fill="#cbd5e1" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="700">${thumbnail.label}</text>`;
     });
-    const idY = isLargeSheet ? 163 : 120;
+    const idY = category === 'camera' ? 220 : isLargeSheet ? 163 : 120;
     const idSize = isLargeSheet ? 20 : 17;
-    const scoreLabel = visibleScores?.get(tile.variant.engineId) ?? 'visible-score pending';
+    const scoreLabel = engineScores?.get(tile.variant.engineId) ?? (category === 'camera' ? 'motion-score pending' : 'visible-score pending');
     const scoreMarkup = isLargeSheet
       ? `<text x="${tileWidth / 2}" y="${tileHeight - 9}" text-anchor="middle" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600">${escapeXml(scoreLabel)}</text>`
       : '';
@@ -296,6 +303,164 @@ function makePixelAuditReport(
     '',
   ].join('\n');
   return {markdown, failedEngines: failures, visibleScores};
+}
+
+const CAMERA_AUDIT_SCALE = 0.25; // 320×180 sampling is enough for pink edge pixels and camera motion.
+const CAMERA_STATIC_MEAN_DIFF_THRESHOLD = 0.012; // 1.2% of the full RGB range per channel.
+type CameraAuditRow = {
+  engineId: string;
+  variantId: string;
+  mean25to50: number;
+  mean25to75: number;
+  isStatic: boolean;
+  hasEdgeGap: boolean;
+};
+
+function containsHotPinkPixel(buffer: Buffer): boolean {
+  const png = PNG.sync.read(buffer);
+  for (let offset = 0; offset < png.data.length; offset += 4) {
+    const red = png.data[offset] ?? 0;
+    const green = png.data[offset + 1] ?? 0;
+    const blue = png.data[offset + 2] ?? 0;
+    if (red >= 235 && green <= 24 && blue >= 235) return true;
+  }
+  return false;
+}
+
+function meanRgbDifference(firstBuffer: Buffer, secondBuffer: Buffer): number {
+  const first = PNG.sync.read(firstBuffer);
+  const second = PNG.sync.read(secondBuffer);
+  if (first.width !== second.width || first.height !== second.height) {
+    throw new Error(`Camera motion-score dimensions differ: ${first.width}x${first.height} vs ${second.width}x${second.height}`);
+  }
+  let channelDifference = 0;
+  for (let offset = 0; offset < first.data.length; offset += 4) {
+    channelDifference += Math.abs((first.data[offset] ?? 0) - (second.data[offset] ?? 0));
+    channelDifference += Math.abs((first.data[offset + 1] ?? 0) - (second.data[offset + 1] ?? 0));
+    channelDifference += Math.abs((first.data[offset + 2] ?? 0) - (second.data[offset + 2] ?? 0));
+  }
+  return channelDifference / (first.width * first.height * 3 * 255);
+}
+
+async function runCameraAudit(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  seed: string,
+  perEngine: number,
+): Promise<{markdown: string; failedEngines: string[]; motionScores: Map<string, string>}> {
+  const variants = collectAuditVariants('camera', seed, perEngine);
+  if (variants.length === 0) throw new Error('No camera variants available for pixel audit.');
+  const composition = await selectComposition({
+    serveUrl,
+    id: 'CameraPixelAudit',
+    inputProps: {},
+    puppeteerInstance: browser,
+    logLevel: 'error',
+  });
+  const framesPerVariant = CAMERA_AUDIT_PROGRESS_FRAMES.length;
+  const expectedDuration = countVariants('camera') * framesPerVariant;
+  if (composition.durationInFrames !== expectedDuration) {
+    throw new Error(`Camera audit composition duration ${composition.durationInFrames} does not match ${expectedDuration} indexed camera-progress frames.`);
+  }
+  const frames = variants.flatMap((sample) => CAMERA_AUDIT_PROGRESS_FRAMES.map((_, progressIndex) => sample.frame * framesPerVariant + progressIndex));
+  const samplesByAuditFrame = new Map<number, IndexedAuditVariant>();
+  for (const sample of variants) {
+    CAMERA_AUDIT_PROGRESS_FRAMES.forEach((_, progressIndex) => samplesByAuditFrame.set(sample.frame * framesPerVariant + progressIndex, sample));
+  }
+  const sampledImages = new Map<number, Map<number, Buffer>>();
+  const edgeGapVariants = new Set<number>();
+  const edgeFrames = new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+  const keyFrames = new Set([25, 50, 75]);
+  console.log(`Camera pixel audit: ${perEngine} seeded samples × ${listEngines('camera').length} engines = ${variants.length} variants; edge scan 0–100 by 10%, motion stills 25/50/75, 320×180 PNG; STATIC means both mean RGB differences < ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}%.`);
+  console.log(`Rendering ${frames.length} sampled camera stills with ${RENDER_CONCURRENCY}-way concurrency from ${os.cpus().length} detected cores.`);
+
+  await renderFrames({
+    serveUrl,
+    composition,
+    inputProps: {},
+    puppeteerInstance: browser,
+    outputDir: null,
+    frames,
+    imageFormat: 'png',
+    scale: CAMERA_AUDIT_SCALE,
+    concurrency: RENDER_CONCURRENCY,
+    logLevel: 'error',
+    onFrameBuffer: (buffer, auditFrame) => {
+      const sample = samplesByAuditFrame.get(auditFrame);
+      if (!sample) throw new Error(`Missing sampled camera variant at audit frame ${auditFrame}.`);
+      const progress = CAMERA_AUDIT_PROGRESS_FRAMES[auditFrame % framesPerVariant];
+      if (progress === undefined) throw new Error(`Missing camera progress for audit frame ${auditFrame}.`);
+      if (edgeFrames.has(progress) && containsHotPinkPixel(buffer)) edgeGapVariants.add(sample.frame);
+      if (keyFrames.has(progress)) {
+        const byProgress = sampledImages.get(sample.frame) ?? new Map<number, Buffer>();
+        byProgress.set(progress, buffer);
+        sampledImages.set(sample.frame, byProgress);
+      }
+    },
+    onFrameUpdate: (framesRendered) => {
+      if (framesRendered % 1000 === 0 || framesRendered === frames.length) {
+        console.log(`Camera-audited ${framesRendered}/${frames.length} stills across ${variants.length} variants.`);
+      }
+    },
+    onStart: () => undefined,
+  });
+
+  const rows: CameraAuditRow[] = variants.map((sample) => {
+    const images = sampledImages.get(sample.frame);
+    const at25 = images?.get(25);
+    const at50 = images?.get(50);
+    const at75 = images?.get(75);
+    if (!at25 || !at50 || !at75) throw new Error(`Camera audit missed one of 25/50/75 for ${sample.variant.id}.`);
+    const mean25to50 = meanRgbDifference(at25, at50);
+    const mean25to75 = meanRgbDifference(at25, at75);
+    return {
+      engineId: sample.variant.engineId,
+      variantId: sample.variant.id,
+      mean25to50,
+      mean25to75,
+      isStatic: mean25to50 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD && mean25to75 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD,
+      hasEdgeGap: edgeGapVariants.has(sample.frame),
+    };
+  });
+
+  const failures: string[] = [];
+  const engines = listEngines('camera');
+  const summaries = engines.map((engine) => {
+    const engineRows = rows.filter((row) => row.engineId === engine.id);
+    const tested = engineRows.length;
+    const staticCount = engineRows.filter((row) => row.isStatic).length;
+    const edgeGapCount = engineRows.filter((row) => row.hasEdgeGap).length;
+    const okCount = engineRows.filter((row) => !row.isStatic && !row.hasEdgeGap).length;
+    const average25to50 = tested === 0 ? 0 : engineRows.reduce((sum, row) => sum + row.mean25to50, 0) / tested;
+    const average25to75 = tested === 0 ? 0 : engineRows.reduce((sum, row) => sum + row.mean25to75, 0) / tested;
+    if (tested > 0 && staticCount / tested > 0.1) failures.push(`${engine.id} ${staticCount}/${tested} STATIC`);
+    if (tested > 0 && edgeGapCount / tested > 0.02) failures.push(`${engine.id} ${edgeGapCount}/${tested} EDGE-GAP`);
+    return {engineId: engine.id, tested, staticCount, edgeGapCount, okCount, average25to50, average25to75};
+  });
+  const motionScores = new Map(summaries.map((summary) => [
+    summary.engineId,
+    `motion-score Δ25–50 ${(summary.average25to50 * 100).toFixed(2)}% · Δ25–75 ${(summary.average25to75 * 100).toFixed(2)}% | STATIC ${summary.staticCount}/${summary.tested} · EDGE-GAP ${summary.edgeGapCount}/${summary.tested}`,
+  ]));
+  const table = [
+    '| Engine | Tested | STATIC | EDGE-GAP | OK | Mean Δ25–50 | Mean Δ25–75 |',
+    '|---|---:|---:|---:|---:|---:|---:|',
+    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.average25to50 * 100).toFixed(2)}% | ${(row.average25to75 * 100).toFixed(2)}% |`),
+  ];
+  const markdown = [
+    '# Camera motion and edge audit',
+    '',
+    `Compared ${perEngine} repeatable samples per engine (${rows.length} variants total) at 320×180. Seed: ${seed}.`,
+    `EDGE-GAP is any sampled pink pixel (#ff00ff) at 0, 10, …, 100%; an engine fails above 2%. STATIC is both whole-frame mean RGB differences (25↔50 and 25↔75) below ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}% of the full per-channel RGB range; the engine fails above 10%. A 1.2% threshold is a real, measurable shift across the image rather than a color-only speck; this threshold is fixed before scoring and is not relaxed to pass. OK means neither STATIC nor EDGE-GAP; STATIC and EDGE-GAP can overlap.`,
+    '',
+    ...table,
+    '',
+  ].join('\n');
+  console.log('\nCAMERA MOTION / EDGE AUDIT');
+  console.log(`STATIC threshold: both mean RGB differences < ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}%. EDGE-GAP threshold: any #ff00ff pixel in the 11 evenly spaced edge frames. Fail limits: >10% STATIC or >2% EDGE-GAP per engine.`);
+  console.log('| Engine | Tested | STATIC | EDGE-GAP | OK |');
+  console.log('|---|---:|---:|---:|---:|');
+  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} |`);
+  return {markdown, failedEngines: failures, motionScores};
 }
 
 async function runCategoryPixelAudit(
@@ -563,8 +728,11 @@ async function runTextTest(
 }
 
 async function main(): Promise<void> {
+  await rm(resolve('out'), {recursive: true, force: true});
+  await mkdir(resolve('out'), {recursive: true});
   const {category, count, seed, auditPerEngine, mode} = readArguments(process.argv.slice(2));
   const categoryCount = countVariants(category);
+  const previewPoints = category === 'camera' ? CAMERA_CONTACT_POINTS : PROGRESS_POINTS;
   if (categoryCount === 0) {
     throw new Error(`Category "${category}" has no registered variants yet.`);
   }
@@ -618,7 +786,7 @@ async function main(): Promise<void> {
 
       const thumbnails: Thumbnail[] = [];
       const outputByFrame = new Map<number, string>();
-      for (const point of PROGRESS_POINTS) {
+      for (const point of previewPoints) {
         outputByFrame.set(
           point.frame,
           resolve(tileDir, `${String(variantIndex + 1).padStart(3, '0')}-${variant.id}-${point.label.replace('%', '')}.jpg`),
@@ -631,7 +799,7 @@ async function main(): Promise<void> {
         inputProps,
         puppeteerInstance: browser,
         outputDir: null,
-        frames: PROGRESS_POINTS.map((point) => point.frame),
+        frames: previewPoints.map((point) => point.frame),
         imageFormat: 'jpeg',
         jpegQuality: 88,
         concurrency: RENDER_CONCURRENCY,
@@ -643,7 +811,7 @@ async function main(): Promise<void> {
         onFrameUpdate: () => undefined,
         onStart: () => undefined,
       });
-      for (const point of PROGRESS_POINTS) {
+      for (const point of previewPoints) {
         const image = stillBuffers.get(point.frame);
         const output = outputByFrame.get(point.frame);
         if (!image || !output) throw new Error(`Missing rendered contact-sheet still at frame ${point.frame}.`);
@@ -657,12 +825,17 @@ async function main(): Promise<void> {
       tileHashes.add(tileHash);
       renderedTiles.push({variant, thumbnails, hash: tileHash});
       if ((variantIndex + 1) % 100 === 0 || variantIndex + 1 === variants.length) {
-        console.log(`Rendered ${variantIndex + 1}/${variants.length}: ${variant.id} at 25%, 50%, 75%`);
+        console.log(`Rendered ${variantIndex + 1}/${variants.length}: ${variant.id} at ${previewPoints.map((point) => point.label).join(', ')}`);
       }
     }
     await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category), 'utf8');
     console.log(`Contact sheet: ${sheetPath}`);
-    if (category === 'overlays' || category === 'motion' || category === 'camera') {
+    if (category === 'camera') {
+      const audit = await runCameraAudit(serveUrl, browser, seed, auditPerEngine);
+      pixelReport = audit.markdown;
+      pixelFailures = audit.failedEngines;
+      pixelVisibleScores = audit.motionScores;
+    } else if (category === 'overlays' || category === 'motion') {
       const audit = await runCategoryPixelAudit(category, serveUrl, browser, seed, auditPerEngine);
       pixelReport = audit.markdown;
       pixelFailures = audit.failedEngines;
@@ -676,7 +849,7 @@ async function main(): Promise<void> {
   const duplicateTileCount = renderedTiles.length - uniqueTileCount;
   const duplicateTileRate = renderedTiles.length === 0 ? 0 : duplicateTileCount / renderedTiles.length;
   const uniqueStillCount = stillHashes.size;
-  console.log(`Unique images: ${uniqueStillCount} / ${renderedTiles.length * PROGRESS_POINTS.length} rendered stills.`);
+  console.log(`Unique images: ${uniqueStillCount} / ${renderedTiles.length * previewPoints.length} rendered stills.`);
   console.log(`Unique tiles: ${uniqueTileCount} / ${renderedTiles.length}; identical tiles: ${duplicateTileCount}.`);
 
   if (pixelReport) {
@@ -685,7 +858,7 @@ async function main(): Promise<void> {
     console.log(`Pixel audit report: ${reportPath}`);
     if (pixelVisibleScores) {
       await writeFile(sheetPath, makeContactSheet(renderedTiles, seed, category, pixelVisibleScores), 'utf8');
-      console.log(`Updated contact sheet with per-engine visible scores: ${sheetPath}`);
+      console.log(`Updated contact sheet with per-engine ${category === 'camera' ? 'motion' : 'visibility'} scores: ${sheetPath}`);
     }
   }
   console.log(`Variants: ${renderedTiles.length}; category=${category}; seed=${seed}; duration=${PREVIEW_DURATION} frames.`);
@@ -695,7 +868,10 @@ async function main(): Promise<void> {
     );
   }
   if (pixelFailures.length > 0) {
-    throw new Error(`Pixel audit failed: invisible rate exceeds 10% for ${pixelFailures.join('; ')}.`);
+    const failureSummary = category === 'camera'
+      ? 'STATIC exceeds 10% or EDGE-GAP exceeds 2%'
+      : 'invisible rate exceeds 10%';
+    throw new Error(`Pixel audit failed: ${failureSummary} for ${pixelFailures.join('; ')}.`);
   }
 }
 

@@ -5,7 +5,7 @@ import {TestStill} from './TestStill';
 import {FXPreview} from './FXPreview';
 import {OverlayPixelAudit} from './OverlayPixelAudit';
 import {MotionPixelAudit} from './MotionPixelAudit';
-import {CameraPixelAudit} from './CameraPixelAudit';
+import {CameraPixelAudit, CAMERA_AUDIT_PROGRESS_FRAMES} from './CameraPixelAudit';
 import {countVariants} from './fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from './fx/overlays/auditConfig';
 
@@ -48,7 +48,7 @@ export const Root: React.FC = () => {
       <Composition
         id="CameraPixelAudit"
         component={CameraPixelAudit}
-        durationInFrames={countVariants('camera') * OVERLAY_VISIBILITY_AUDIT_CONFIG.progressFrames.length}
+        durationInFrames={countVariants('camera') * CAMERA_AUDIT_PROGRESS_FRAMES.length}
         fps={30}
         width={1280}
         height={720}

@@ -4,6 +4,7 @@ import React from 'react';
 import {useCurrentFrame} from 'remotion';
 import {getEngine, getVariant, MOTION_FONT_STACK, CAMERA_FONT_STACK} from './fx';
 import type {Category, Params} from './fx';
+import {CameraTestScene} from './CameraTestScene';
 
 type FXPreviewProps = {category: Category; variantId: string; showOverlay?: boolean; paramsOverride?: Partial<Params>};
 type SceneProps = {letter: 'A' | 'B'; background: string; accent: string; detail: string};
@@ -149,11 +150,16 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOv
       <TestScene letter="A" background="#e8590c" accent="#ffd43b" detail="#12b886" />
     </SceneLayer>
   );
+  const cameraScene = (
+    <SceneLayer>
+      <CameraTestScene />
+    </SceneLayer>
+  );
   if ((category === 'overlays' || category === 'motion' || category === 'camera') && !showOverlay) {
-    return <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>{overlayScene}</div>;
+    return <div style={{...FULL_FRAME, backgroundColor: '#111827'}}>{category === 'camera' ? cameraScene : overlayScene}</div>;
   }
   const from = category === 'overlays' || category === 'motion' || category === 'camera' ? undefined : sceneA;
-  const children = category === 'overlays' || category === 'motion' || category === 'camera' ? overlayScene : sceneB;
+  const children = category === 'camera' ? cameraScene : category === 'overlays' || category === 'motion' ? overlayScene : sceneB;
 
   return (
     <div style={{...FULL_FRAME, backgroundColor: '#111827', fontFamily: category === 'motion' ? MOTION_FONT_STACK : category === 'camera' ? CAMERA_FONT_STACK : undefined}}>

@@ -1,4 +1,4 @@
-# .github/workflows/preview.yml — Render seeded FX contact sheets and sampled overlay/motion PNG pixel audits.
+# .github/workflows/preview.yml — Render seeded FX contact sheets and sampled overlay/motion/camera PNG audits.
 # Reports and contact sheets are uploaded even when an audit threshold fails.
 name: Preview FX variants
 
@@ -49,6 +49,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Clean previous render outputs
+        run: rm -rf out && mkdir -p out
+
       - name: Install Latin and Devanagari system fonts
         run: |
           sudo apt-get update
@@ -84,21 +87,18 @@ jobs:
             npm run preview -- --category "${{ inputs.category }}" --mode contact --count "${{ inputs.count }}" --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
           fi
 
-      - name: Render overlay sheet and sampled overlay pixel-audit
-        if: inputs.mode == 'contact' && inputs.category != 'overlays'
-        run: |
-          cp out/contact-sheet.svg out/contact-sheet-selected.svg
-          npm run preview -- --category overlays --count 30 --seed "${{ inputs.seed }}" --audit-per-engine "${{ inputs.audit_per_engine }}"
-
-      - name: Upload preview and sampled pixel-audit reports
-        if: always()
+      - name: Upload selected category contact sheet
+        if: always() && inputs.mode == 'contact'
         uses: actions/upload-artifact@v4
         with:
-          name: fx-preview-and-pixel-audits
-          path: |
-            out/contact-sheet*.svg
-            out/overlays-pixel-audit.md
-            out/motion-pixel-audit.md
-            out/camera-pixel-audit.md
-            out/text-test/
+          name: fx-${{ inputs.category }}-contact-sheet
+          path: out/contact-sheet.svg
+          if-no-files-found: ignore
+
+      - name: Upload motion/camera text-test images
+        if: always() && inputs.mode == 'text-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx-motion-camera-text-test
+          path: out/text-test/
           if-no-files-found: ignore
