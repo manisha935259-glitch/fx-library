@@ -371,6 +371,10 @@ async function renderEngineClips(
   return continuityRows.flatMap((row) => row.uniformFrames.length ? [`${row.engineId} ${row.variantId} uniform-frame flash at ${row.uniformFrames.join(', ')}`] : []);
 }
 
+function githubAnnotationEscape(text: string): string {
+  return text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+}
+
 function sha256(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
 }
@@ -953,6 +957,7 @@ async function runComposeAudit(
   for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeCount} | ${row.blankCount} | ${row.realBlankCount} | ${row.intentionalSolidCount} | ${row.unreadableCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
   console.log('\nCOMPOSE BLANK / EDGE-GAP DIAGNOSTICS');
   for (const line of diagnosticReport) console.log(line);
+  if (diagnosticLines.length > 0) console.log(`::error title=Compose per-still diagnostics::${githubAnnotationEscape(diagnosticLines.slice(0, 12).join('\n'))}`);
   return {markdown, failedEngines: failures, motionScores};
 }
 
@@ -1027,6 +1032,7 @@ async function runTransitionLibraryAudit(
   for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.blankVariants} | ${row.intentionalVariants} | ${row.realBlankVariants} | ${row.edgeVariants} | ${row.realBlankVariants || row.edgeVariants ? 'FAIL' : 'PASS'} |`);
   console.log('\nTRANSITION-LIBRARY PER-STILL DIAGNOSTICS');
   for (const line of diagnostics.length ? diagnostics : ['- No BLANK or EDGE-GAP frames.']) console.log(line);
+  if (diagnostics.length > 0) console.log(`::error title=Transition-library per-still diagnostics::${githubAnnotationEscape(diagnostics.slice(0, 12).join('\n'))}`);
   return {markdown: report, failedEngines};
 }
 
@@ -1634,6 +1640,7 @@ async function main(): Promise<void> {
   if (contactDuplicateFailure) throw new Error(contactDuplicateFailure);
   console.log(`Preview complete: category=${category}; mode=${mode}; seed=${seed}; limit=${limit}; engines=${mode === 'contact' ? renderedTiles.length : engineSamples.length}.`);
   if (pixelFailures.length > 0) {
+    if (category === 'compose') console.log(`::error title=Compose audit failing engines::${githubAnnotationEscape(pixelFailures.join('; '))}`);
     const failureSummary = category === 'compose'
       ? 'compose STATIC exceeds 10%, any compose/transition EDGE-GAP or real/invalid BLANK was found, intentional solid dips exceeded their allowance, or text contrast failed'
       : category === 'camera' || category === 'sequence'
