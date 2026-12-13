@@ -111,7 +111,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: fx-${{ inputs.category }}-contact
-          path: out/contact-sheet.svg
+          path: |
+            out/contact-sheet.svg
+            out/${{ inputs.category }}-pixel-audit.md
           if-no-files-found: ignore
 
       - name: Upload phone-readable pages
@@ -122,6 +124,7 @@ jobs:
           path: |
             out/pages/
             out/sequence-pixel-audit.md
+            out/${{ inputs.category }}-pixel-audit.md
           if-no-files-found: ignore
 
       - name: Upload MP4 clips
@@ -129,7 +132,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: fx-${{ inputs.category }}-clips
-          path: out/clips/
+          path: |
+            out/clips/
+            out/${{ inputs.category }}-pixel-audit.md
           if-no-files-found: ignore
 
       - name: Upload text-test images and report
@@ -137,5 +142,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: fx-${{ inputs.category }}-text-test
-          path: out/text-test/
+          path: |
+            out/text-test/
+            out/${{ inputs.category }}-pixel-audit.md
           if-no-files-found: ignore

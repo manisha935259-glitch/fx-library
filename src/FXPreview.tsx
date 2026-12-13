@@ -151,6 +151,16 @@ export const FXPreview: React.FC<FXPreviewProps> = ({category, variantId, showOv
     );
   }
 
+  if (category === 'compose') {
+    const testText = typeof paramsOverride?.text === 'string' ? paramsOverride.text : undefined;
+    return (
+      <div style={{...FULL_FRAME, backgroundColor: '#08111f', fontFamily: MOTION_FONT_STACK}}>
+        {engine.render({params: variant.params, frame, durationInFrames: 241, width: 1280, height: 720, overlaysEnabled: showOverlay})}
+        {testText && <div data-compose-important-text-area="preview-text-test" style={{position: 'absolute', left: '7%', bottom: '7%', width: '86%', maxHeight: '25%', overflow: 'hidden', overflowWrap: 'anywhere', boxSizing: 'border-box', padding: 18, borderRadius: 16, background: '#08111ff0', color: '#fff', fontFamily: MOTION_FONT_STACK, fontSize: 29, fontWeight: 800, lineHeight: 1.16}}>{testText}</div>}
+      </div>
+    );
+  }
+
   const sceneA = (
     <SceneLayer>
       <TestScene letter="A" background="#e8590c" accent="#ffd43b" detail="#12b886" />
