@@ -5,7 +5,7 @@ motion graphics, camera moves, and continuous multi-stop sequences — all made 
 React). No external image/video/audio files, no paid services.
 
 > Status: **Part 5.6 done** — 20 camera-move engines and 17 continuous sequence-track engines are registered, sampled, previewed, and included in the font/text-test workflow.
-> Parts 6–7 add templates and the catalog.
+> Part 6.0 adds composition; Part 6.1 adds templates when continued.
 
 ## Quick start (GitHub Actions / any machine with Node 18+)
 
@@ -28,7 +28,8 @@ src/fx/overlays/    30 translucent CSS/SVG overlay engines + params   (Part 4)
 src/fx/motion/      30 parametric motion-graphics engines (Part 5)
 src/fx/camera/      20 camera moves for one photo/clip (Part 5.5)
 src/fx/sequence/    17 multi-item sequence tracks (Part 5.6)
-src/fx/templates/   full scene templates combining the above          (Part 6)
+src/fx/compose/     ordered layers and demo compositions              (Part 6.0)
+src/fx/templates/   scene templates built on compose                    (Part 6.1)
 src/fx/index.ts     exports everything
 scripts/            count.ts, build-catalog.ts
 catalog/            catalog.json (generated, Part 7)
@@ -120,7 +121,7 @@ The motion category contains **30 distinct engines** with **69,120 indexed varia
 
 The Actions workflow installs `fonts-noto-core` and `fonts-liberation`. The preview shares the `Noto Sans Devanagari` / `Liberation Sans` stack and requires browser `document.fonts.check()` for both families. Per-letter effects detect Devanagari and reveal whole words; Latin text keeps grapheme-level animation.
 
-Set workflow `mode` to **text-test** to render for each motion, camera, and sequence engine full-size 1280×720 Hindi (including `क्ष त्र ज्ञ श्र द्य`) and English (`Voyager 1 - 24,000,000 km`) images. The workflow compares Hindi output to a same-engine image using deliberate U+10FFFF missing glyphs; a near-identical image fails the tofu check. Images and 2×2 SVG pages are saved under `out/text-test/`.
+Set workflow `mode` to **text-test** to render for each motion, camera, sequence, and compose engine full-size 1280×720 Hindi (including `क्ष त्र ज्ञ श्र द्य`) and English (`Voyager 1 - 24,000,000 km`) images. The workflow compares Hindi output to a same-engine image using deliberate U+10FFFF missing glyphs; a near-identical image fails the tofu check. Images and 2×2 SVG pages are saved under `out/text-test/`.
 
 ## Part 5.5 camera
 
@@ -128,9 +129,9 @@ The camera category contains **20 engines** and **327,680 variants**. It animate
 
 ## Part 5.6 sequences
 
-The sequence category contains **17 layout engines** and **3,870,720 indexed variants**. A sequence is one continuous camera track that pauses on caller-supplied items, then continues with consistent speed/easing. Track engines make structural layout or motion changes: straight horizontal/vertical strips, S-curves, zigzags, staircases, spirals, 3D carousels, perspective tunnels, filmstrips, stacked cards, parallax strips, circular orbit/radial tracks, diagonal/wave/arc tracks, and square circuits. Tracks use CSS transforms and SVG connectors only.
+The sequence category contains **17 layout engines** and **154,828,800 indexed variants** after adding slow-travel controls, optional item-enter masks, item highlights, and connector-draw behavior. A sequence is one continuous camera track that pauses on caller-supplied items, then continues with consistent speed/easing. Track engines make structural layout or motion changes: straight horizontal/vertical strips, S-curves, zigzags, staircases, spirals, 3D carousels, perspective tunnels, filmstrips, stacked cards, parallax strips, circular orbit/radial tracks, diagonal/wave/arc tracks, and square circuits. Tracks use CSS transforms and SVG connectors only.
 
-Every engine reads a `SequenceItem[]` from the `items` render input; item content is not embedded in the engines. Each item can be a `photo`, `text`, `number`, or `date`, with a stable `id`, title, optional detail/value/color, and optional image URL. Parameters expose `itemCount` (3–30), spacing, travel speed, pause duration, easing, forward/backward direction, connector style, active-item scale, inactive dim/blur, card size, and—on applicable 3D engines—tilt and perspective. Titles reveal by word, including Devanagari, and the library's font test checks the Devanagari font and tofu comparison. Sequence defaults keep at least 40% of the timeline travelling; the current motion-audit tuning uses travel speeds 1.15/1.5, pauses 0.08/0.18 seconds, active scales 1.25/1.45, and a minimum 500 px layout step (with proportionally larger spacing at the upper gap value). These value-only changes preserve each parameter's choice count and the overall sequence variant count.
+Every engine reads a `SequenceItem[]` from the `items` render input; item content is not embedded in the engines. Each item can be a `photo`, `text`, `number`, or `date`, with a stable `id`, title, optional detail/value/color, and optional image URL. Parameters expose `itemCount` (3–30), spacing, travel speed, pause duration, easing, forward/backward direction, connector style, active-item scale, inactive dim/blur, card size, and—on applicable 3D engines—tilt and perspective. Titles reveal by word, including Devanagari, and the library's font test checks the Devanagari font and tofu comparison. Sequence defaults cap pauses at 60% of each segment, so at least 40% of the timeline travels. Travel-speed choices are 0.5, 0.8, 1.15, and 1.5; pause choices are 0.08, 0.18, 0.5, 1.0, and 1.5 seconds. Each engine also indexes `itemEnter` (`none` or `circleMask-00000`), `itemHighlight` (`none` or `highlightBox-00000`), and `connectorDraw` (false/true). The slow/long combinations are all retained because the pause cap preserves the travel minimum; 76,160 timing combinations are exhaustively checked. Active scales are 1.25/1.45 with at least 500 px track spacing.
 
 ```ts
 import {buildVariant, countEngineVariants, createRng, getEngine} from './src/fx';
@@ -173,6 +174,53 @@ const output = engine.render({
 ```
 
 The preview supplies 16 colourful placeholder items including the examples above. `npm run check:motion` samples every sequence engine at 0%, 10%, …, 100%, requires position change across at least two samples, checks that each stop pauses centered with readable non-overlapping neighbors, and tests long English/Hindi labels at 1080×1920 and 1920×1080. Sequence pixel audits sample 60 variants per engine by default, test STATIC and EDGE-GAP, and report per-engine min/median/max motion differences. `pages` creates one approximately 1080-pixel-wide PNG per engine with 0/33/66/100% frames and its variant parameters; focused `--engine <id>` pages show six seeded variants. Eight-second clips are rendered at 640×360 and checked for blank thumbnails.
+
+## Part 6.0 compose scenes
+
+The compose category exposes **3 demo engines** and **180 variants** (60 seed choices per demo): `roadmapCameraOverlay` (3 layers), `photoMaskCaption` (4 layers), and `sceneTransition` (a transition between a 3-layer roadmap scene and a 4-layer photo scene). The default scene limit is **6 layers**; larger scenes are rejected. A layer names either a registered `variantId` or a `{category, seed}` selector, plus `startFrame`, `durationInFrames`, and `opacity`. Camera layers transform the accumulated scene; mask layers reveal their supplied content over it; overlays/motion graphics stack above it; sequence layers render their supplied `SequenceItem[]`. Transitions use `ComposeTransition` to connect two `ComposeScene`s.
+
+```tsx
+import React from 'react';
+import {useCurrentFrame} from 'remotion';
+import {renderComposeScene} from './src/fx';
+import type {ComposeScene, SequenceItem} from './src/fx';
+
+const items: SequenceItem[] = [
+  {id: 'launch', kind: 'date', title: '1977', detail: 'Launch'},
+  {id: 'arrival', kind: 'text', title: 'A new horizon', detail: 'The journey continues'},
+];
+const scene: ComposeScene = {
+  id: 'roadmap-example', width: 1280, height: 720, durationInFrames: 241,
+  base: <div style={{position: 'absolute', inset: 0, background: '#08111f'}} />,
+  layers: [
+    {id: 'roadmap', variant: {category: 'sequence', seed: 'voyager:track'}, paramsOverride: {itemEnter: 'circleMask-00000', itemHighlight: 'highlightBox-00000', connectorDraw: true}, startFrame: 0, durationInFrames: 241, opacity: 1, items},
+    {id: 'camera', variant: {category: 'camera', seed: 'voyager:camera'}, startFrame: 0, durationInFrames: 241, opacity: 1},
+    {id: 'film-grain', variant: {category: 'overlays', seed: 'voyager:overlay'}, startFrame: 0, durationInFrames: 241, opacity: 0.7},
+  ],
+};
+export const RoadmapScene = () => renderComposeScene(scene, useCurrentFrame());
+```
+
+A JSON layer description can be stored by an editor and mapped to the typed React API; the host supplies the non-serializable `base` node and item inputs:
+
+```json
+{
+  "id": "roadmap-example",
+  "width": 1280,
+  "height": 720,
+  "durationInFrames": 241,
+  "maxLayers": 6,
+  "layers": [
+    {"id":"roadmap","variant":{"category":"sequence","seed":"voyager:track"},"startFrame":0,"durationInFrames":241,"opacity":1},
+    {"id":"camera","variant":{"category":"camera","seed":"voyager:camera"},"startFrame":0,"durationInFrames":241,"opacity":1},
+    {"id":"overlay","variant":{"category":"overlays","seed":"voyager:overlay"},"startFrame":0,"durationInFrames":241,"opacity":0.7}
+  ]
+}
+```
+
+`renderComposeTransition({from, to, variant: {category: 'transitions', seed}, startFrame, durationInFrames}, frame)` renders the registered transition between two composed scenes. Compose demos are available in every preview mode; `pages` uses 0/33/66/100% frames and runs a self-test page, `clips` renders 8-second 640×360 videos, `contact` writes a sheet, and `text-test` checks Hindi/English text with tofu comparison. Use `--limit` to restrict output and `--engine roadmapCameraOverlay` to render six seeded variants of one demo. Example: `npm run preview -- --category compose --mode pages --engine roadmapCameraOverlay --limit 6 --audit-per-engine 60 --seed 1`.
+
+The compose pixel audit samples 60 variants per demo by default across 11 progress stills, checks STATIC/EDGE-GAP and every sampled still for BLANK, and reports per-demo min/median/max motion in the Actions Summary. Text readability is measured in each demo's declared important-text region by comparing luminance contrast with overlays on/off at 60%; a sample fails below 65% retained contrast. This is the initial audit threshold assumption. Demo photo content is a built-in vector placeholder; callers can supply a real React/image layer through the compose API. Pixel rendering uses `Math.min(os.cpus().length, 4)` concurrency, and artifacts upload even when audit checks fail.
 
 ## Test still composition
 

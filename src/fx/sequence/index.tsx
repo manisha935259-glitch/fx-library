@@ -6,6 +6,7 @@ import type {Engine, ParamDef, SequenceItem} from '../core/types';
 import {applyEasing} from '../core/easing';
 import {MOTION_FONT_STACK} from '../motion';
 import type {Params} from '../core/types';
+import {getEngine, getVariant} from '../core/registry';
 
 type EaseName = 'linear' | 'easeInOutCubic' | 'easeOutSine' | 'easeInOutSine';
 type Direction = 'forward' | 'backward';
@@ -28,6 +29,9 @@ export type SequenceParams = Params & {
   inactiveDim: number;
   inactiveBlur: number;
   itemSize: number;
+  itemEnter?: string;
+  itemHighlight?: string;
+  connectorDraw?: boolean;
   tilt?: number;
   perspective?: number;
 };
@@ -50,8 +54,11 @@ const MAX_PAUSE_SHARE = 1 - MIN_TRAVEL_SHARE;
 const SEQUENCE_PARAM_SCHEMA: Record<string, ParamDef> = {
   itemCount: {kind: 'range', min: 3, max: 30, step: 1},
   gap: {kind: 'choice', values: [1.1, 1.5]},
-  travelSpeed: {kind: 'choice', values: [1.15, 1.5]},
-  pauseTime: {kind: 'choice', values: [0.08, 0.18]},
+  travelSpeed: {kind: 'choice', values: [0.5, 0.8, 1.15, 1.5]},
+  pauseTime: {kind: 'choice', values: [0.08, 0.18, 0.5, 1, 1.5]},
+  itemEnter: {kind: 'choice', values: ['none', 'circleMask-00000']},
+  itemHighlight: {kind: 'choice', values: ['none', 'highlightBox-00000']},
+  connectorDraw: {kind: 'choice', values: [false, true]},
   easing: {kind: 'choice', values: ['linear', 'easeInOutCubic', 'easeOutSine', 'easeInOutSine']},
   direction: {kind: 'choice', values: ['forward', 'backward']},
   connectorStyle: {kind: 'choice', values: ['line', 'dots', 'arrow', 'dashedRoad', 'numberedNodes']},
@@ -190,7 +197,7 @@ function connectorPath(points: readonly Point[], closed: boolean, extension: num
   return {d, start, end};
 }
 
-function renderConnector(points: readonly Point[], style: ConnectorStyle, closed: boolean, extension: number, worldWidth: number, worldHeight: number): React.ReactNode {
+function renderConnector(points: readonly Point[], style: ConnectorStyle, closed: boolean, extension: number, worldWidth: number, worldHeight: number, drawProgress = 1): React.ReactNode {
   const {d} = connectorPath(points, closed, extension);
   const first = points[0];
   const last = points[points.length - 1];
@@ -201,20 +208,21 @@ function renderConnector(points: readonly Point[], style: ConnectorStyle, closed
           <path d="M 0 0 L 12 6 L 0 12 z" fill="#f8fafc" />
         </marker>
       </defs>
-      {style === 'dashedRoad' && <path d={d} fill="none" stroke="#020617" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" />}
+      {style === 'dashedRoad' && <path d={d} pathLength={1} fill="none" stroke="#020617" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={drawProgress < 1 ? `${drawProgress} 1` : undefined} />}
       {style !== 'dots' && style !== 'numberedNodes' && (
         <path
           d={d}
+          pathLength={1}
           fill="none"
           stroke={style === 'dashedRoad' ? '#f8fafc' : '#94a3b8'}
           strokeWidth={style === 'dashedRoad' ? 4 : 8}
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeDasharray={style === 'dashedRoad' ? '16 12' : undefined}
-          markerEnd={style === 'arrow' && !closed ? 'url(#sequence-arrow)' : undefined}
+          strokeDasharray={drawProgress < 1 ? `${drawProgress} 1` : style === 'dashedRoad' ? '16 12' : undefined}
+          markerEnd={style === 'arrow' && !closed && drawProgress >= 1 ? 'url(#sequence-arrow)' : undefined}
         />
       )}
-      {(style === 'dots' || style === 'numberedNodes') && points.map((point, index) => (
+      {(style === 'dots' || style === 'numberedNodes') && points.slice(0, Math.max(1, Math.ceil(points.length * drawProgress))).map((point, index) => (
         <g key={`connector-node-${index}`}>
           <circle cx={point.x} cy={point.y} r={style === 'dots' ? 12 : 16} fill={index === 0 || index === points.length - 1 ? '#f8fafc' : '#38bdf8'} stroke="#0f172a" strokeWidth="4" />
           {style === 'numberedNodes' && <text x={point.x} y={point.y + 6} textAnchor="middle" fill="#0f172a" fontSize="15" fontWeight="900">{index + 1}</text>}
@@ -316,8 +324,11 @@ function SequenceTrack({
   const worldHeight = rawMaxY - rawMinY;
   const connectorExtension = Math.max(width, height) * 1.35;
   const pathPoints = points.map((point) => ({x: point.x, y: point.y, z: point.z}));
-  const connector = renderConnector(pathPoints, params.connectorStyle, closed, connectorExtension, worldWidth, worldHeight);
   const state = sequenceFrameState(frame, durationInFrames, itemCount, params);
+  const connectorProgress = params.connectorDraw
+    ? (params.direction === 'backward' ? itemCount - 1 - state.position : state.position) / Math.max(1, itemCount - 1)
+    : 1;
+  const connector = renderConnector(pathPoints, params.connectorStyle, closed, connectorExtension, worldWidth, worldHeight, clamp01(connectorProgress));
   const leftIndex = Math.min(itemCount - 1, Math.floor(state.position));
   const rightIndex = Math.min(itemCount - 1, leftIndex + 1);
   const fraction = Math.max(0, Math.min(1, state.position - leftIndex));
@@ -364,9 +375,8 @@ function SequenceTrack({
           const blur = isActive ? 0 : params.inactiveBlur * Math.min(1, distance / 2);
           const stackOffset = spec.style === 'stack' && !isActive ? (index % 2 === 0 ? 1 : -1) * 8 : 0;
           const tunnelTilt = spec.style === 'tunnel' ? Math.max(-10, Math.min(10, (index - state.position) * 0.8)) : 0;
-          return (
+          let card: React.ReactNode = (
             <SequenceItemCard
-              key={item.id}
               item={item}
               order={index}
               active={isActive}
@@ -376,12 +386,29 @@ function SequenceTrack({
               opacity={opacity}
               blur={blur}
               activeScale={params.activeScale}
-              x={point.x}
-              y={point.y + stackOffset}
+              x={cardWidth / 2}
+              y={cardHeight / 2}
               z={point.z}
               tilt={tilt + tunnelTilt}
               revealProgress={state.revealProgress}
             />
+          );
+          if (isActive && params.itemEnter && params.itemEnter !== 'none') {
+            const enterVariant = getVariant(params.itemEnter);
+            const enterEngine = getEngine(enterVariant.engineId);
+            if (!enterEngine || enterEngine.category !== 'masks') throw new Error(`itemEnter must reference a registered mask: ${params.itemEnter}`);
+            card = enterEngine.render({params: enterVariant.params, frame: Math.round(state.revealProgress * 100), durationInFrames: 101, width: cardWidth, height: cardHeight, children: card});
+          }
+          if (isActive && params.itemHighlight && params.itemHighlight !== 'none') {
+            const highlightVariant = getVariant(params.itemHighlight);
+            const highlightEngine = getEngine(highlightVariant.engineId);
+            if (!highlightEngine || highlightEngine.category !== 'motion') throw new Error(`itemHighlight must reference registered motion graphics: ${params.itemHighlight}`);
+            card = highlightEngine.render({params: highlightVariant.params, frame, durationInFrames, width: cardWidth, height: cardHeight, children: card});
+          }
+          return (
+            <div key={item.id} data-sequence-effect-item={item.id} style={{position: 'absolute', left: point.x - cardWidth / 2, top: point.y + stackOffset - cardHeight / 2, width: cardWidth, height: cardHeight, overflow: 'visible', zIndex: isActive ? 30 : Math.max(1, 10 - Math.round(Math.abs(index) * 0.1))}}>
+              {card}
+            </div>
           );
         })}
       </div>

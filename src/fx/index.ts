@@ -14,6 +14,7 @@ import {overlayEngines} from './overlays';
 import {motionEngines} from './motion';
 import {cameraEngines} from './camera';
 import {sequenceEngines} from './sequence';
+import {composeEngines} from './compose';
 
 registerEngine(fadeEngine);
 registerEngine(slideEngine);
@@ -40,8 +41,11 @@ for (const engine of cameraEngines) {
 for (const engine of sequenceEngines) {
   registerEngine(engine);
 }
+for (const engine of composeEngines) {
+  registerEngine(engine);
+}
 
-export const FX_LIBRARY_VERSION = '0.5.6-part5.6';
+export const FX_LIBRARY_VERSION = '0.6.0-compose';
 
 export {CATEGORIES} from './core/types';
 export type {Category, Engine, EngineRenderProps, ParamDef, ParamValue, Params, Variant} from './core/types';
@@ -94,3 +98,5 @@ export {sequenceEngines, SEQUENCE_ENGINE_COUNT} from './sequence';
 export {SAMPLE_SEQUENCE_ITEMS} from './sequence/sampleItems';
 export type {SequenceItem, SequenceLayoutName, SequenceParams} from './sequence';
 export {getSequenceLayoutPoints, sequenceFrameState} from './sequence';
+export {composeEngines, COMPOSE_DEMOS, DEFAULT_MAX_COMPOSE_LAYERS, renderComposeDemo, renderComposeScene, renderComposeTransition, getComposeDemoTextArea} from './compose';
+export type {ComposeCategory, ComposeDemoId, ComposeLayer, ComposeScene, ComposeTextArea, ComposeTransition, ComposeVariantSource} from './compose';

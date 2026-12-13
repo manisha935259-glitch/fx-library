@@ -2,7 +2,8 @@
 // Motion effects are checked at 25/50/75 for animation and both portrait/landscape text constraints.
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {buildVariant, countEngineVariants, createRng, listEngines} from '../src/fx';
+import {buildVariant, countEngineVariants, createRng, getParamValues, listEngines} from '../src/fx';
+import {COMPOSE_DEMOS, renderComposeDemo} from '../src/fx/compose';
 import type {Category, Engine, Variant} from '../src/fx';
 import {SAMPLE_SEQUENCE_ITEMS} from '../src/fx/sequence/sampleItems';
 import {getSequenceLayoutPoints, sequenceFrameState} from '../src/fx/sequence';
@@ -322,23 +323,71 @@ function runCategory(category: Category): {engines: number; dead: number; failur
   }
   console.log(`${category} DEAD total: ${totalDead} / ${engines.length * SAMPLE_COUNT} sampled variants`);
   if (category === 'sequence') {
-    console.log(`Sequence automatic acceptance: checked pauses/centering at every stop, max-scale neighbor overlap, monotonic 0–100% motion and endpoints, active-item/connector markers, and readable-word markup across ${engines.length * SAMPLE_COUNT} samples.`);
+    console.log(`Sequence automatic acceptance: checked pauses/centering at every stop, max-scale neighbor overlap, monotonic 0–100% motion and endpoints, optional per-item mask/highlight and connector draw parameters, active-item markers, and readable-word markup across ${engines.length * SAMPLE_COUNT} samples.`);
   }
   return {engines: engines.length, dead: totalDead, failures};
 }
 
+function checkSequenceTimingCombinations(): string[] {
+  const engines = listEngines('sequence');
+  let checked = 0;
+  const failures: string[] = [];
+  for (const engine of engines) {
+    const speeds = getParamValues(engine.params.travelSpeed!).map(Number);
+    const pauses = getParamValues(engine.params.pauseTime!).map(Number);
+    const easings = getParamValues(engine.params.easing!).map(String) as Array<'linear' | 'easeInOutCubic' | 'easeOutSine' | 'easeInOutSine'>;
+    const directions = getParamValues(engine.params.direction!).map(String) as Array<'forward' | 'backward'>;
+    for (let count = 3; count <= 30; count++) {
+      for (const travelSpeed of speeds) for (const pauseTime of pauses) for (const easing of easings) for (const direction of directions) {
+        checked++;
+        const segmentFrames = 240 / (count - 1);
+        const actualTravelShare = 1 - Math.min((pauseTime * 30 / travelSpeed) / segmentFrames, 0.6);
+        const positions = SEQUENCE_PROGRESS_FRAMES.map((progress) => sequenceFrameState(Math.round(240 * progress / 100), 241, count, {pauseTime, travelSpeed, easing, direction}).position);
+        const range = Math.max(...positions) - Math.min(...positions);
+        if (actualTravelShare < 0.4 - 1e-9) failures.push(`${engine.id}: ${travelSpeed}/${pauseTime}s leaves ${(actualTravelShare * 100).toFixed(2)}% travel`);
+        if (range < 1) failures.push(`${engine.id}: ${travelSpeed}/${pauseTime}s/${easing}/${direction}/n=${count} fails to traverse the item positions`);
+      }
+    }
+  }
+  console.log(`Sequence timing combinations: ${checked.toLocaleString()} combinations across all engines/item counts/speeds/pauses/easings/directions; travel >=40% and sampled endpoint traversal verified.`);
+  return failures;
+}
+
+function checkComposeDemos(): string[] {
+  const failures: string[] = [];
+  const moments = [0, 80, 160, 240];
+  let scenesChecked = 0;
+  for (const demo of COMPOSE_DEMOS) for (const frame of moments) {
+    scenesChecked++;
+    try {
+      const markup = renderToStaticMarkup(React.createElement(React.Fragment, null, renderComposeDemo(demo.id, frame, `check:${demo.id}`, 1280, 720)));
+      if (!markup.includes('data-compose-scene=')) failures.push(`${demo.id}@${frame}: missing compose scene marker`);
+      const layerCounts = [...markup.matchAll(/data-compose-layer-count="(\d+)"/g)].map((match) => Number(match[1]));
+      if (layerCounts.some((count) => count > 6)) failures.push(`${demo.id}@${frame}: layer cap exceeded`);
+      if (layerCounts.length === 0) failures.push(`${demo.id}@${frame}: layer-count marker missing`);
+    } catch (error) {
+      failures.push(`${demo.id}@${frame}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  console.log(`Compose browser-free demo smoke check: ${scenesChecked} demo moments; 3 demos; maximum 6 layers enforced.`);
+  return failures;
+}
+
+const sequenceTimingFailures = checkSequenceTimingCombinations();
+const composeFailures = checkComposeDemos();
 const transitions = runCategory('transitions');
 const masks = runCategory('masks');
 const overlays = runCategory('overlays');
 const motion = runCategory('motion');
 const camera = runCategory('camera');
 const sequence = runCategory('sequence');
+const compose = runCategory('compose');
 const scriptAwareFailures = checkScriptAwareTextAnimation();
 const longTextFailures = checkLongTextContainment();
-const totalEngines = transitions.engines + masks.engines + overlays.engines + motion.engines + camera.engines + sequence.engines;
-const totalDead = transitions.dead + masks.dead + overlays.dead + motion.dead + camera.dead + sequence.dead;
+const totalEngines = transitions.engines + masks.engines + overlays.engines + motion.engines + camera.engines + sequence.engines + compose.engines;
+const totalDead = transitions.dead + masks.dead + overlays.dead + motion.dead + camera.dead + sequence.dead + compose.dead;
 console.log(`\nALL CHECKED ENGINES DEAD total: ${totalDead} / ${totalEngines * SAMPLE_COUNT} sampled variants`);
-const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...camera.failures, ...sequence.failures, ...scriptAwareFailures, ...longTextFailures];
+const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...camera.failures, ...sequence.failures, ...compose.failures, ...sequenceTimingFailures, ...composeFailures, ...scriptAwareFailures, ...longTextFailures];
 if (failures.length > 0) {
   console.error(`Dead-motion threshold exceeded (>2% per engine): ${failures.join(', ')}`);
   process.exitCode = 1;

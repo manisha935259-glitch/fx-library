@@ -10,6 +10,7 @@ export const CATEGORIES = [
   'motion',
   'camera',
   'sequence',
+  'compose',
   'templates',
 ] as const;
 
@@ -52,6 +53,8 @@ export type EngineRenderProps<P extends Params = Params> = {
   items?: readonly SequenceItem[];
   /** Outgoing scene for transitions. If omitted, only `children` is rendered. */
   from?: ReactNode;
+  /** Compose previews can render the same scene with decorative overlays disabled for readability audits. */
+  overlaysEnabled?: boolean;
 };
 
 /** One effect engine: id + category + name + params schema + render. */
