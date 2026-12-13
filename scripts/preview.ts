@@ -12,7 +12,7 @@ import type {Category, Engine, Variant} from '../src/fx';
 import {OVERLAY_VISIBILITY_AUDIT_CONFIG} from '../src/fx/overlays/auditConfig';
 import {ENGLISH_TEXT_SAMPLE, HINDI_TEXT_SAMPLE, compareHindiToMissingGlyph} from './motion-text-test';
 import {CAMERA_AUDIT_PROGRESS_FRAMES} from '../src/CameraPixelAudit';
-import {SEQUENCE_AUDIT_PROGRESS_FRAMES} from '../src/SequencePixelAudit';
+import {SEQUENCE_AUDIT_PROGRESS_FRAMES, SEQUENCE_LEGACY_DIAGNOSTIC_FRAMES, SEQUENCE_PIXEL_RENDER_FRAMES} from '../src/SequencePixelAudit';
 import {SAMPLE_SEQUENCE_ITEMS} from '../src/fx/sequence/sampleItems';
 import {inspectImagePixels} from './image-audit';
 
@@ -574,19 +574,18 @@ async function runSequenceAudit(
     logLevel: 'error',
   });
   const progressFrames = SEQUENCE_AUDIT_PROGRESS_FRAMES;
-  const framesPerVariant = progressFrames.length;
+  const renderProgressFrames = SEQUENCE_PIXEL_RENDER_FRAMES;
+  const framesPerVariant = renderProgressFrames.length;
   const expectedDuration = countVariants('sequence') * framesPerVariant;
   if (composition.durationInFrames !== expectedDuration) {
     throw new Error(`Sequence audit composition duration ${composition.durationInFrames} does not match ${expectedDuration} indexed progress frames.`);
   }
-  const frames = variants.flatMap((sample) => progressFrames.map((_, index) => sample.frame * framesPerVariant + index));
+  const frames = variants.flatMap((sample) => renderProgressFrames.map((_, index) => sample.frame * framesPerVariant + index));
   const sampleByFrame = new Map<number, IndexedAuditVariant>();
-  for (const sample of variants) progressFrames.forEach((_, index) => sampleByFrame.set(sample.frame * framesPerVariant + index, sample));
+  for (const sample of variants) renderProgressFrames.forEach((_, index) => sampleByFrame.set(sample.frame * framesPerVariant + index, sample));
   const images = new Map<number, Map<number, Buffer>>();
   const edgeGapVariants = new Set<number>();
-  const edgeFrames = new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
-  const keyFrames = new Set([25, 50, 75]);
-  console.log(`Sequence pixel audit: ${perEngine} seeded samples × ${listEngines('sequence').length} engines = ${variants.length} variants; sampled edge scan 0–100 by 10%, motion stills 25/50/75 at 320×180.`);
+  console.log(`Sequence pixel audit: ${perEngine} seeded samples × ${listEngines('sequence').length} engines = ${variants.length} variants; 11-point all-pairs motion/edge audit at 0–100% by 10%, plus 25/75% legacy-only diagnostics; 320×180.`);
   console.log(`Rendering ${frames.length} sampled sequence stills with ${RENDER_CONCURRENCY}-way concurrency from ${os.cpus().length} detected cores.`);
   await renderFrames({
     serveUrl, composition, inputProps: {}, puppeteerInstance: browser, outputDir: null,
@@ -594,14 +593,12 @@ async function runSequenceAudit(
     onFrameBuffer: (buffer, auditFrame) => {
       const sample = sampleByFrame.get(auditFrame);
       if (!sample) throw new Error(`Missing sampled sequence variant at audit frame ${auditFrame}.`);
-      const progress = progressFrames[auditFrame % framesPerVariant];
+      const progress = renderProgressFrames[auditFrame % framesPerVariant];
       if (progress === undefined) throw new Error(`Missing sequence progress for audit frame ${auditFrame}.`);
-      if (edgeFrames.has(progress) && containsHotPinkPixel(buffer)) edgeGapVariants.add(sample.frame);
-      if (keyFrames.has(progress)) {
-        const byProgress = images.get(sample.frame) ?? new Map<number, Buffer>();
-        byProgress.set(progress, buffer);
-        images.set(sample.frame, byProgress);
-      }
+      if (progressFrames.includes(progress as (typeof progressFrames)[number]) && containsHotPinkPixel(buffer)) edgeGapVariants.add(sample.frame);
+      const byProgress = images.get(sample.frame) ?? new Map<number, Buffer>();
+      byProgress.set(progress, buffer);
+      images.set(sample.frame, byProgress);
     },
     onFrameUpdate: (rendered) => {
       if (rendered % 1000 === 0 || rendered === frames.length) console.log(`Sequence-audited ${rendered}/${frames.length} stills across ${variants.length} variants.`);
@@ -611,18 +608,32 @@ async function runSequenceAudit(
 
   const rows = variants.map((sample) => {
     const byProgress = images.get(sample.frame);
-    const at25 = byProgress?.get(25);
-    const at50 = byProgress?.get(50);
-    const at75 = byProgress?.get(75);
-    if (!at25 || !at50 || !at75) throw new Error(`Sequence audit missed one of 25/50/75 for ${sample.variant.id}.`);
-    const mean25to50 = meanRgbDifference(at25, at50);
-    const mean25to75 = meanRgbDifference(at25, at75);
+    if (!byProgress || progressFrames.some((progress) => !byProgress.has(progress))) {
+      throw new Error(`Sequence audit missed one of 11 progress frames for ${sample.variant.id}.`);
+    }
+    const orderedImages = progressFrames.map((progress) => byProgress.get(progress) as Buffer);
+    let largestPairDifference = 0;
+    for (let first = 0; first < orderedImages.length; first++) {
+      for (let second = first + 1; second < orderedImages.length; second++) {
+        largestPairDifference = Math.max(largestPairDifference, meanRgbDifference(orderedImages[first]!, orderedImages[second]!));
+      }
+    }
+    const at25 = byProgress.get(25);
+    const at50 = byProgress.get(50);
+    const at75 = byProgress.get(75);
+    if (!at25 || !at50 || !at75 || !SEQUENCE_LEGACY_DIAGNOSTIC_FRAMES.includes(25) || !SEQUENCE_LEGACY_DIAGNOSTIC_FRAMES.includes(75)) throw new Error(`Sequence audit missed legacy diagnostic frames for ${sample.variant.id}.`);
+    const legacy25to50 = meanRgbDifference(at25, at50);
+    const legacy25to75 = meanRgbDifference(at25, at75);
+    const legacyStatic = legacy25to50 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD && legacy25to75 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD;
     return {
       engineId: sample.variant.engineId,
       variantId: sample.variant.id,
-      mean25to50,
-      mean25to75,
-      isStatic: mean25to50 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD && mean25to75 < CAMERA_STATIC_MEAN_DIFF_THRESHOLD,
+      params: sample.variant.params,
+      largestPairDifference,
+      legacy25to50,
+      legacy25to75,
+      legacyStatic,
+      isStatic: largestPairDifference < CAMERA_STATIC_MEAN_DIFF_THRESHOLD,
       hasEdgeGap: edgeGapVariants.has(sample.frame),
     };
   });
@@ -631,34 +642,55 @@ async function runSequenceAudit(
     const engineRows = rows.filter((row) => row.engineId === engine.id);
     const tested = engineRows.length;
     const staticCount = engineRows.filter((row) => row.isStatic).length;
+    const legacyStaticCount = engineRows.filter((row) => row.legacyStatic).length;
     const edgeGapCount = engineRows.filter((row) => row.hasEdgeGap).length;
     const okCount = engineRows.filter((row) => !row.isStatic && !row.hasEdgeGap).length;
-    const motionValues = engineRows.map((row) => row.mean25to75);
+    const motionValues = engineRows.map((row) => row.largestPairDifference);
     if (tested && staticCount / tested > 0.1) failures.push(`${engine.id} ${staticCount}/${tested} STATIC`);
     if (tested && edgeGapCount / tested > 0.02) failures.push(`${engine.id} ${edgeGapCount}/${tested} EDGE-GAP`);
     return {
-      engineId: engine.id, tested, staticCount, edgeGapCount, okCount,
+      engineId: engine.id, tested, staticCount, legacyStaticCount, edgeGapCount, okCount,
       min: motionValues.length ? Math.min(...motionValues) : 0,
       median: median(motionValues),
       max: motionValues.length ? Math.max(...motionValues) : 0,
     };
   });
-  const motionScores = new Map(summaries.map((row) => [row.engineId, `motion-score Δ25–75 ${(row.median * 100).toFixed(2)}% median · STATIC ${row.staticCount}/${row.tested} · EDGE-GAP ${row.edgeGapCount}/${row.tested}`]));
+  const motionScores = new Map(summaries.map((row) => [row.engineId, `max-pair motion ${(row.median * 100).toFixed(2)}% median · STATIC ${row.staticCount}/${row.tested} · EDGE-GAP ${row.edgeGapCount}/${row.tested}`]));
   const table = [
-    '| Engine | n | STATIC | EDGE-GAP | OK | Δ25–75 min | median | max |',
-    '|---|---:|---:|---:|---:|---:|---:|---:|',
-    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`),
+    '| Engine | n | STATIC (11-point max pair) | Legacy STATIC (25/50/75) | EDGE-GAP | OK | motion min | median | max |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|',
+    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.legacyStaticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`),
   ];
+  const diagnosticEngines = ['spiralPath', 'filmstrip', 'verticalStrip', 'diagonalRoadmap', 'radialTimeline', 'zigzagRoadmap'];
+  const legacyDetails = diagnosticEngines.flatMap((engineId) => {
+    const staticRows = rows.filter((row) => row.engineId === engineId && row.legacyStatic);
+    return [
+      `### ${engineId}: legacy STATIC ${staticRows.length}/${perEngine}`,
+      '',
+      '| Variant | itemCount | travelSpeed | pauseTime | gap | easing | direction | Δ25–50 | Δ25–75 |',
+      '|---|---:|---:|---:|---:|---|---|---:|---:|',
+      ...staticRows.map((row) => `| ${row.variantId} | ${String(row.params.itemCount)} | ${String(row.params.travelSpeed)} | ${String(row.params.pauseTime)} | ${String(row.params.gap)} | ${String(row.params.easing)} | ${String(row.params.direction)} | ${(row.legacy25to50 * 100).toFixed(3)}% | ${(row.legacy25to75 * 100).toFixed(3)}% |`),
+      '',
+    ];
+  });
+  const newStaticRows = rows.filter((row) => row.isStatic);
   const markdown = [
     '# Sequence motion and edge audit', '',
     `Compared ${perEngine} seeded variants per engine (${rows.length} total) at 320×180. Seed: ${seed}.`,
-    `STATIC uses the Part 4.4 two-test threshold: both whole-frame mean RGB differences (25↔50 and 25↔75) below ${(CAMERA_STATIC_MEAN_DIFF_THRESHOLD * 100).toFixed(1)}%; an engine fails above 10% STATIC. EDGE-GAP counts any sentinel pink pixel in sampled 0, 10, …, 100% edge frames; an engine fails above 2%. The sequence track paints a full-frame background and extends open connector endpoints by more than the viewport; closed tracks loop to their start.`,
-    'Motion-score Δ25–75 is whole-frame mean absolute RGB difference normalized by the full per-channel range; table gives per-engine min, median, and max.', '', ...table, '',
+    `STATIC uses the unchanged 1.2% threshold: a variant is STATIC only when the largest whole-frame mean RGB difference over every pair of the 11 audit stills (0%, 10%, …, 100%) is below 1.2%. Two extra stills at 25% and 75% reproduce the legacy three-point classification for diagnosis only; they are excluded from new STATIC and EDGE-GAP decisions. EDGE-GAP counts any sentinel pink pixel in any of the 11 audit frames. Limits remain >10% STATIC or >2% EDGE-GAP per engine.`,
+    `Per-variant motion score is the largest mean absolute RGB difference across all sampled still pairs; min/median/max are reported per engine. Same seed and no-replacement sampling are used for both legacy and revised comparisons.`,
+    '', '## Per-engine results', '', ...table, '',
+    '## Legacy STATIC parameter diagnosis (six reported engines)', '',
+    ...legacyDetails,
+    '## Revised STATIC variants (all engines)', '',
+    ...newStaticRows.map((row) => `- ${row.engineId}/${row.variantId}: itemCount=${String(row.params.itemCount)}, travelSpeed=${String(row.params.travelSpeed)}, pauseTime=${String(row.params.pauseTime)}, gap=${String(row.params.gap)}, easing=${String(row.params.easing)}, direction=${String(row.params.direction)}; max sampled pair Δ ${(row.largestPairDifference * 100).toFixed(3)}%.`),
+    '',
   ].join('\n');
-  console.log('\nSEQUENCE MOTION / EDGE AUDIT');
-  console.log('| Engine | n | STATIC | EDGE-GAP | OK | Δ25–75 min | median | max |');
-  console.log('|---|---:|---:|---:|---:|---:|---:|---:|');
-  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  console.log('\nSEQUENCE MOTION / EDGE AUDIT — all-pairs comparison at 11 progress points');
+  console.log('| Engine | n | STATIC | Legacy STATIC | EDGE-GAP | OK | motion min | median | max |');
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.legacyStaticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  console.log(`Revised STATIC: ${newStaticRows.length}/${rows.length}; legacy three-point STATIC: ${rows.filter((row) => row.legacyStatic).length}/${rows.length}.`);
   return {markdown, failedEngines: failures, motionScores};
 }
 

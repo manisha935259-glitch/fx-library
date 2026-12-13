@@ -44,6 +44,9 @@ type SequenceRenderState = {
   revealProgress: number;
 };
 
+const MIN_TRAVEL_SHARE = 0.4;
+const MAX_PAUSE_SHARE = 1 - MIN_TRAVEL_SHARE;
+
 const SEQUENCE_PARAM_SCHEMA: Record<string, ParamDef> = {
   itemCount: {kind: 'range', min: 3, max: 30, step: 1},
   gap: {kind: 'choice', values: [1.1, 1.5]},
@@ -160,8 +163,8 @@ export function sequenceFrameState(frame: number, durationInFrames: number, item
   const segmentIndex = Math.min(segmentCount - 1, Math.floor(timelineFrame / segmentFrameCount));
   const localProgress = segmentCount === 0 ? 1 : clamp01((timelineFrame - segmentIndex * segmentFrameCount) / segmentFrameCount);
   const desiredPauseFrames = params.pauseTime * 30 / Math.max(0.1, params.travelSpeed);
-  const pauseFrames = Math.min(desiredPauseFrames, segmentFrameCount * 0.6);
-  const pauseFraction = pauseFrames / segmentFrameCount;
+  const pauseFrames = Math.min(desiredPauseFrames, segmentFrameCount * MAX_PAUSE_SHARE);
+  const pauseFraction = Math.min(MAX_PAUSE_SHARE, pauseFrames / segmentFrameCount);
   const isPaused = localProgress <= pauseFraction && timelineFrame < timelineFrames;
   const travelProgress = pauseFraction >= 1 ? 1 : clamp01((localProgress - pauseFraction) / (1 - pauseFraction));
   const easedProgress = easingValue(params.easing, travelProgress);
