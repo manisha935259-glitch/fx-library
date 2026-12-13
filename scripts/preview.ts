@@ -661,7 +661,7 @@ async function runSequenceAudit(
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|',
     ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.legacyStaticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`),
   ];
-  const diagnosticEngines = ['spiralPath', 'filmstrip', 'verticalStrip', 'diagonalRoadmap', 'radialTimeline', 'zigzagRoadmap'];
+  const diagnosticEngines = ['spiralPath', 'filmstrip', 'verticalStrip', 'diagonalRoadmap', 'radialTimeline', 'zigzagRoadmap', 'squareCircuit'];
   const legacyDetails = diagnosticEngines.flatMap((engineId) => {
     const staticRows = rows.filter((row) => row.engineId === engineId && row.legacyStatic);
     return [
@@ -690,6 +690,31 @@ async function runSequenceAudit(
   console.log('| Engine | n | STATIC | Legacy STATIC | EDGE-GAP | OK | motion min | median | max |');
   console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
   for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.legacyStaticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  const annotationEscape = (text: string): string => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  const summaryAnnotation = [
+    'SEQUENCE AUDIT',
+    ...table,
+    '',
+    `Revised STATIC=${newStaticRows.length}/${rows.length}; legacy STATIC=${rows.filter((row) => row.legacyStatic).length}/${rows.length}; limits are >10% STATIC or >2% EDGE-GAP per engine; unchanged STATIC threshold is 1.2%.`,
+  ].join('\n');
+  console.log(`::${failures.length > 0 ? 'error' : 'warning'} title=Sequence pixel audit summary::${annotationEscape(summaryAnnotation)}`);
+  for (const engineId of diagnosticEngines) {
+    const engineRows = rows.filter((row) => row.engineId === engineId);
+    const revised = engineRows.filter((row) => row.isStatic);
+    const legacyOnly = engineRows.filter((row) => row.legacyStatic && !row.isStatic);
+    const diagnosticRows = [
+      `11-POINT STATIC (${revised.length}/${perEngine})`,
+      ...(revised.length > 0 ? revised : [undefined]).map((row) => row
+        ? `${row.variantId}: itemCount=${String(row.params.itemCount)}, travelSpeed=${String(row.params.travelSpeed)}, pauseTime=${String(row.params.pauseTime)}, gap=${String(row.params.gap)}, easing=${String(row.params.easing)}, direction=${String(row.params.direction)}, maxPair=${(row.largestPairDifference * 100).toFixed(3)}%, legacy25-50=${(row.legacy25to50 * 100).toFixed(3)}%, legacy25-75=${(row.legacy25to75 * 100).toFixed(3)}%`
+        : 'none'),
+      `LEGACY-ONLY / SAMPLING FALSE POSITIVE (${legacyOnly.length}/${perEngine})`,
+      ...(legacyOnly.length > 0 ? legacyOnly : [undefined]).map((row) => row
+        ? `${row.variantId}: itemCount=${String(row.params.itemCount)}, travelSpeed=${String(row.params.travelSpeed)}, pauseTime=${String(row.params.pauseTime)}, gap=${String(row.params.gap)}, easing=${String(row.params.easing)}, direction=${String(row.params.direction)}, legacy25-50=${(row.legacy25to50 * 100).toFixed(3)}%, legacy25-75=${(row.legacy25to75 * 100).toFixed(3)}%, maxPair=${(row.largestPairDifference * 100).toFixed(3)}%`
+        : 'none'),
+    ].join('\n');
+    const isOverLimit = revised.length / perEngine > 0.1 || engineRows.filter((row) => row.hasEdgeGap).length / perEngine > 0.02;
+    console.log(`::${isOverLimit ? 'error' : 'warning'} title=Sequence diagnosis ${engineId}::${annotationEscape(diagnosticRows)}`);
+  }
   console.log(`Revised STATIC: ${newStaticRows.length}/${rows.length}; legacy three-point STATIC: ${rows.filter((row) => row.legacyStatic).length}/${rows.length}.`);
   return {markdown, failedEngines: failures, motionScores};
 }

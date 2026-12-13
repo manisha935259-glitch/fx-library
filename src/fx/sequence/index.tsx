@@ -50,12 +50,12 @@ const MAX_PAUSE_SHARE = 1 - MIN_TRAVEL_SHARE;
 const SEQUENCE_PARAM_SCHEMA: Record<string, ParamDef> = {
   itemCount: {kind: 'range', min: 3, max: 30, step: 1},
   gap: {kind: 'choice', values: [1.1, 1.5]},
-  travelSpeed: {kind: 'choice', values: [0.85, 1.15]},
-  pauseTime: {kind: 'choice', values: [0.12, 0.24]},
+  travelSpeed: {kind: 'choice', values: [1.15, 1.5]},
+  pauseTime: {kind: 'choice', values: [0.08, 0.18]},
   easing: {kind: 'choice', values: ['linear', 'easeInOutCubic', 'easeOutSine', 'easeInOutSine']},
   direction: {kind: 'choice', values: ['forward', 'backward']},
   connectorStyle: {kind: 'choice', values: ['line', 'dots', 'arrow', 'dashedRoad', 'numberedNodes']},
-  activeScale: {kind: 'choice', values: [1.08, 1.25]},
+  activeScale: {kind: 'choice', values: [1.25, 1.45]},
   inactiveDim: {kind: 'choice', values: [0.3, 0.55]},
   inactiveBlur: {kind: 'choice', values: [0, 2]},
   itemSize: {kind: 'choice', values: [0.85, 1]},
@@ -303,7 +303,7 @@ function SequenceTrack({
   const itemCount = Math.max(1, Math.min(items.length, Math.round(params.itemCount)));
   const originalItems = items.slice(0, itemCount);
   const displayItems = params.direction === 'backward' ? [...originalItems].reverse() : originalItems;
-  const step = 250 * params.gap;
+  const step = Math.max(500, 375 * params.gap);
   const rawPoints = getSequenceLayoutPoints(spec.layout, itemCount, step);
   const extension = Math.max(width, height) * 1.5;
   const closed = spec.layout === 'carousel3D' || spec.layout === 'circularOrbit' || spec.layout === 'radialTimeline' || spec.layout === 'squareCircuit';
@@ -330,8 +330,8 @@ function SequenceTrack({
   const cameraTop = height / 2 - cameraY;
   const compactTrack = spec.layout === 'squareCircuit';
   const offsetArcTrack = spec.layout === 'offsetArc';
-  const cardWidth = (compactTrack ? 115 : offsetArcTrack ? 160 : 190) * params.itemSize;
-  const cardHeight = (compactTrack ? 100 : offsetArcTrack ? 100 : 145) * params.itemSize;
+  const cardWidth = (compactTrack ? 135 : offsetArcTrack ? 160 : 210) * params.itemSize;
+  const cardHeight = (compactTrack ? 115 : offsetArcTrack ? 100 : 160) * params.itemSize;
   const activeItem = displayItems[state.activeIndex];
   const tilt = params.tilt ?? 0;
   const perspective = params.perspective ?? 1200;
