@@ -195,7 +195,7 @@ function sequenceAcceptanceProblem(variant: Variant): string | null {
   const gap = Number(variant.params.gap ?? 1.1);
   const itemSize = Number(variant.params.itemSize ?? 1);
   const direction = variant.params.direction === 'backward' ? 'backward' : 'forward';
-  const points = getSequenceLayoutPoints(variant.engineId as SequenceLayoutName, count, 250 * gap);
+  const points = getSequenceLayoutPoints(variant.engineId as SequenceLayoutName, count, Math.max(350, 250 * gap));
   const squareTrack = variant.engineId === 'squareCircuit';
   const offsetArcTrack = variant.engineId === 'offsetArc';
   const maximumActiveScale = 1.25;

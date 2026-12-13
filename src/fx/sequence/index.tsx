@@ -303,7 +303,7 @@ function SequenceTrack({
   const itemCount = Math.max(1, Math.min(items.length, Math.round(params.itemCount)));
   const originalItems = items.slice(0, itemCount);
   const displayItems = params.direction === 'backward' ? [...originalItems].reverse() : originalItems;
-  const step = 250 * params.gap;
+  const step = Math.max(350, 250 * params.gap);
   const rawPoints = getSequenceLayoutPoints(spec.layout, itemCount, step);
   const extension = Math.max(width, height) * 1.5;
   const closed = spec.layout === 'carousel3D' || spec.layout === 'circularOrbit' || spec.layout === 'radialTimeline' || spec.layout === 'squareCircuit';
