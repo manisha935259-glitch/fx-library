@@ -690,6 +690,18 @@ async function runSequenceAudit(
   console.log('| Engine | n | STATIC | Legacy STATIC | EDGE-GAP | OK | motion min | median | max |');
   console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
   for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.legacyStaticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  const legacyStaticDetails = diagnosticEngines.flatMap((engineId) => rows
+    .filter((row) => row.engineId === engineId && row.legacyStatic)
+    .map((row) => `${row.engineId}/${row.variantId}: itemCount=${String(row.params.itemCount)}, travelSpeed=${String(row.params.travelSpeed)}, pauseTime=${String(row.params.pauseTime)}, gap=${String(row.params.gap)}, easing=${String(row.params.easing)}, direction=${String(row.params.direction)}, Δ25–50=${(row.legacy25to50 * 100).toFixed(3)}%, Δ25–75=${(row.legacy25to75 * 100).toFixed(3)}%, 11-point max-pair=${(row.largestPairDifference * 100).toFixed(3)}%, revised=${row.isStatic ? 'STATIC' : 'MOVING'}`));
+  const workflowAnnotation = [
+    'SEQUENCE AUDIT',
+    ...table,
+    '',
+    'LEGACY STATIC PARAMETER DIAGNOSIS',
+    ...(legacyStaticDetails.length > 0 ? legacyStaticDetails : ['No legacy STATIC samples in the six requested engines.']),
+  ].join('\n').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  const annotationLevel = failures.length > 0 ? 'error' : 'notice';
+  console.log(`::${annotationLevel} title=Sequence pixel audit::${workflowAnnotation}`);
   console.log(`Revised STATIC: ${newStaticRows.length}/${rows.length}; legacy three-point STATIC: ${rows.filter((row) => row.legacyStatic).length}/${rows.length}.`);
   return {markdown, failedEngines: failures, motionScores};
 }
