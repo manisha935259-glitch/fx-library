@@ -35,7 +35,7 @@ export const wipeCircleEngine: Engine<WipeCircleParams> = {
   },
   render: ({params, frame, durationInFrames, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const eased = getMotionProgress(params.easing, raw);
+    const eased = Math.min(1, Math.max(0, getMotionProgress(params.easing, raw)));
     let pos = '50% 50%';
     if (params.centre === 'top') {
       pos = '50% 0%';
@@ -47,6 +47,7 @@ export const wipeCircleEngine: Engine<WipeCircleParams> = {
       pos = '100% 50%';
     }
     const radius = eased * 150;
+    const colorTintOpacity = (1 - eased) * 0.25;
     return (
       <AbsoluteFill>
         <AbsoluteFill>{from}</AbsoluteFill>
@@ -59,9 +60,11 @@ export const wipeCircleEngine: Engine<WipeCircleParams> = {
           {children}
         </AbsoluteFill>
         <AbsoluteFill
+          data-transition-color-tint="wipeCircle"
           style={{
             backgroundColor: params.color,
-            opacity: eased < 1 ? 1 : 0,
+            // Preserve the scene visible under the colored edge instead of covering it with a solid disc.
+            opacity: colorTintOpacity,
             clipPath: `circle(${radius}% at ${pos})`,
           }}
         />

@@ -376,6 +376,27 @@ function checkPushSceneCoverage(): string[] {
   return failures;
 }
 
+function checkTransitionColorTints(): string[] {
+  const failures: string[] = [];
+  const frames = [0, 120, 192, 216, 240];
+  for (const id of ['wipe', 'wipeCircle']) {
+    const engine = listEngines('transitions').find((candidate) => candidate.id === id);
+    if (!engine) {
+      failures.push(`${id}: transition engine missing`);
+      continue;
+    }
+    const variant = buildVariant(engine, 0);
+    for (const frame of frames) {
+      const markup = renderToStaticMarkup(React.createElement(React.Fragment, null, engine.render({params: variant.params, frame, durationInFrames: 241, width: 1280, height: 720, from: sceneA, children: sceneB})));
+      const matches = [...markup.matchAll(new RegExp('<div style="([^"]*)" data-transition-color-tint="' + id + '"', 'g'))];
+      const opacity = matches[0]?.[1] ? /opacity:([0-9.]+)/.exec(matches[0][1])?.[1] : undefined;
+      if (matches.length !== 1 || opacity === undefined || Number(opacity) > 0.25) failures.push(`${id}@${frame}: color plate missing or opacity exceeds 0.25`);
+    }
+  }
+  console.log('Wipe scene-coverage check: wipe and wipeCircle color plates remain ≤25% tint across start, middle, late, and end samples.');
+  return failures;
+}
+
 function checkComposeDemos(): string[] {
   const failures: string[] = [];
   const moments = [0, 80, 160, 240];
@@ -398,6 +419,7 @@ function checkComposeDemos(): string[] {
 
 const sequenceTimingFailures = checkSequenceTimingCombinations();
 const pushCoverageFailures = checkPushSceneCoverage();
+const tintFailures = checkTransitionColorTints();
 const composeFailures = checkComposeDemos();
 const transitions = runCategory('transitions');
 const masks = runCategory('masks');
@@ -411,7 +433,7 @@ const longTextFailures = checkLongTextContainment();
 const totalEngines = transitions.engines + masks.engines + overlays.engines + motion.engines + camera.engines + sequence.engines + compose.engines;
 const totalDead = transitions.dead + masks.dead + overlays.dead + motion.dead + camera.dead + sequence.dead + compose.dead;
 console.log(`\nALL CHECKED ENGINES DEAD total: ${totalDead} / ${totalEngines * SAMPLE_COUNT} sampled variants`);
-const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...camera.failures, ...sequence.failures, ...compose.failures, ...sequenceTimingFailures, ...pushCoverageFailures, ...composeFailures, ...scriptAwareFailures, ...longTextFailures];
+const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...camera.failures, ...sequence.failures, ...compose.failures, ...sequenceTimingFailures, ...pushCoverageFailures, ...tintFailures, ...composeFailures, ...scriptAwareFailures, ...longTextFailures];
 if (failures.length > 0) {
   console.error(`Dead-motion threshold exceeded (>2% per engine): ${failures.join(', ')}`);
   process.exitCode = 1;

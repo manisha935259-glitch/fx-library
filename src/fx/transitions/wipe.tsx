@@ -35,7 +35,7 @@ export const wipeEngine: Engine<WipeParams> = {
   },
   render: ({params, frame, durationInFrames, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const eased = getMotionProgress(params.easing, raw);
+    const eased = Math.min(1, Math.max(0, getMotionProgress(params.easing, raw)));
     const pct = eased * 100;
     let clip = 'inset(0 100% 0 0)';
     if (params.direction === 'left') {
@@ -59,9 +59,11 @@ export const wipeEngine: Engine<WipeParams> = {
           {children}
         </AbsoluteFill>
         <AbsoluteFill
+          data-transition-color-tint="wipe"
           style={{
             backgroundColor: params.color,
-            opacity: eased < 1 ? 1 : 0,
+            // Keep the colour as a tint, not an opaque plate that hides both scenes near the end.
+            opacity: (1 - eased) * 0.25,
             clipPath: clip,
           }}
         />
