@@ -11,6 +11,7 @@ import type {SequenceLayoutName} from '../src/fx/sequence';
 const SAMPLE_COUNT = 300;
 const DURATION_IN_FRAMES = 101;
 const CHECK_FRAMES = [10, 25, 50, 75, 90] as const;
+const SEQUENCE_PROGRESS_FRAMES = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100] as const;
 const DEAD_LIMIT = 0.02;
 
 const sceneA = (
@@ -196,12 +197,16 @@ function sequenceAcceptanceProblem(variant: Variant): string | null {
   const direction = variant.params.direction === 'backward' ? 'backward' : 'forward';
   const points = getSequenceLayoutPoints(variant.engineId as SequenceLayoutName, count, 250 * gap);
   const squareTrack = variant.engineId === 'squareCircuit';
-  const cardWidth = (squareTrack ? 115 : 150) * itemSize * 1.18;
-  const cardHeight = (squareTrack ? 100 : 120) * itemSize * 1.18;
+  const offsetArcTrack = variant.engineId === 'offsetArc';
+  const maximumActiveScale = 1.25;
+  const cardWidth = (squareTrack ? 115 : offsetArcTrack ? 160 : 190) * itemSize * maximumActiveScale;
+  const cardHeight = (squareTrack ? 100 : offsetArcTrack ? 100 : 145) * itemSize * maximumActiveScale;
   const closed = ['carousel3D', 'circularOrbit', 'radialTimeline', 'squareCircuit'].includes(variant.engineId);
   const neighborPairs = points.slice(0, -1).map((point, index) => [point, points[index + 1]!] as const);
   if (closed && points.length > 2) neighborPairs.push([points[points.length - 1]!, points[0]!] as never);
   for (const [first, second] of neighborPairs) {
+    const centerDistance = Math.hypot(first.x - second.x, first.y - second.y, first.z - second.z);
+    if (centerDistance < 180) return `neighbor travel distance falls below 180px (${centerDistance.toFixed(1)}px)`;
     if (Math.abs(first.x - second.x) < cardWidth - 0.5 && Math.abs(first.y - second.y) < cardHeight - 0.5) {
       return 'neighboring cards overlap at the maximum active scale';
     }
@@ -232,6 +237,9 @@ function sequenceAcceptanceProblem(variant: Variant): string | null {
     }
   }
   const segmentFrames = (duration - 1) / Math.max(1, count - 1);
+  const requestedPauseFrames = Number(variant.params.pauseTime ?? 0.12) * 30 / Math.max(0.1, Number(variant.params.travelSpeed ?? 1));
+  const pauseShare = Math.min(requestedPauseFrames / segmentFrames, 0.6);
+  if (1 - pauseShare < 0.4 - 1e-9) return 'less than 40% of the timeline is travel';
   for (let stop = 0; stop < count - 1; stop++) {
     const frame = Math.ceil(stop * segmentFrames);
     const state = sequenceFrameState(frame, duration, count, {
@@ -248,18 +256,22 @@ function sequenceAcceptanceProblem(variant: Variant): string | null {
 
 function checkEngine(engine: Engine, category: Category): {dead: number; examples: string[]} {
   const rng = createRng(`motion-check:${engine.id}`);
-  const framesToCheck = category === 'overlays' || category === 'motion' || category === 'camera' || category === 'sequence' ? [25, 50, 75] : CHECK_FRAMES;
+  const framesToCheck = category === 'sequence'
+    ? SEQUENCE_PROGRESS_FRAMES
+    : category === 'overlays' || category === 'motion' || category === 'camera' ? [25, 50, 75] : CHECK_FRAMES;
   let dead = 0;
   const examples: string[] = [];
   for (let sample = 0; sample < SAMPLE_COUNT; sample++) {
     const variant = sampleVariant(engine, rng);
     const frames = framesToCheck.map((frame) => renderMarkup(engine, variant, frame, category));
-    const middleThreeSame = frames[0] === frames[1] && frames[1] === frames[2];
-    const endpointsSame = category !== 'overlays' && category !== 'motion' && category !== 'camera' && frames[0] === frames[4];
+    const middleThreeSame = category !== 'sequence' && frames[0] === frames[1] && frames[1] === frames[2];
+    const endpointsSame = category !== 'overlays' && category !== 'motion' && category !== 'camera' && category !== 'sequence' && frames[0] === frames[4];
     const motionMissing = category === 'motion' && frames.some((markup) => !markup.includes('data-motion-root=') || Number(/data-motion-shape-count="(\d+)"/.exec(markup)?.[1] ?? 0) < 1);
     const sequencePosition = frames.map((markup) => Number(/data-sequence-position="([-0-9.]+)"/.exec(markup)?.[1] ?? Number.NaN));
+    const sequenceActiveIndices = frames.map((markup) => Number(/data-sequence-active-index="(\d+)"/.exec(markup)?.[1] ?? Number.NaN));
+    const sequencePositionRange = Math.max(...sequencePosition) - Math.min(...sequencePosition);
     const geometryProblem = category === 'sequence' ? sequenceAcceptanceProblem(variant) : null;
-    const sequenceProblem = category === 'sequence' && (geometryProblem !== null || frames.some((markup) => !markup.includes('data-sequence-root=') || !markup.includes('data-sequence-centered="true"') || !markup.includes('data-sequence-word-animation="word"') || Number(/data-sequence-shape-count="(\d+)"/.exec(markup)?.[1] ?? 0) < 3 || !markup.includes('data-sequence-connector-continues-start="true"') || !markup.includes('data-sequence-connector-continues-end="true"')) || new Set(sequencePosition).size < 2);
+    const sequenceProblem = category === 'sequence' && (geometryProblem !== null || frames.some((markup) => !markup.includes('data-sequence-root=') || !markup.includes('data-sequence-centered="true"') || !markup.includes('data-sequence-word-animation="word"') || Number(/data-sequence-shape-count="(\d+)"/.exec(markup)?.[1] ?? 0) < 3 || !markup.includes('data-sequence-connector-continues-start="true"') || !markup.includes('data-sequence-connector-continues-end="true"')) || !Number.isFinite(sequencePositionRange) || sequencePositionRange < 0.1 || new Set(sequenceActiveIndices).size < 2);
     const cameraProblem = category === 'camera' && frames.some((markup) => {
       const shapeCount = Number(/data-camera-shape-count="(\d+)"/.exec(markup)?.[1] ?? 0);
       const coverageMargin = Number(/data-camera-coverage-margin="([-0-9.]+)"/.exec(markup)?.[1] ?? Number.NaN);

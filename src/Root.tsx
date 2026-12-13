@@ -6,7 +6,7 @@ import {FXPreview} from './FXPreview';
 import {OverlayPixelAudit} from './OverlayPixelAudit';
 import {MotionPixelAudit} from './MotionPixelAudit';
 import {CameraPixelAudit, CAMERA_AUDIT_PROGRESS_FRAMES} from './CameraPixelAudit';
-import {SequencePixelAudit, SEQUENCE_AUDIT_PROGRESS_FRAMES} from './SequencePixelAudit';
+import {SequencePixelAudit, SEQUENCE_PIXEL_RENDER_FRAMES} from './SequencePixelAudit';
 import {ArtifactImageAudit, PreviewPage, PreviewPageSelfTest} from './PreviewPage';
 import type {PreviewPageProps} from './PreviewPage';
 import {countVariants} from './fx';
@@ -85,7 +85,7 @@ export const Root: React.FC = () => {
       <Composition
         id="SequencePixelAudit"
         component={SequencePixelAudit}
-        durationInFrames={countVariants('sequence') * SEQUENCE_AUDIT_PROGRESS_FRAMES.length}
+        durationInFrames={countVariants('sequence') * SEQUENCE_PIXEL_RENDER_FRAMES.length}
         fps={30}
         width={1280}
         height={720}
