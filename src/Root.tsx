@@ -7,7 +7,7 @@ import {OverlayPixelAudit} from './OverlayPixelAudit';
 import {MotionPixelAudit} from './MotionPixelAudit';
 import {CameraPixelAudit, CAMERA_AUDIT_PROGRESS_FRAMES} from './CameraPixelAudit';
 import {SequencePixelAudit, SEQUENCE_PIXEL_RENDER_FRAMES} from './SequencePixelAudit';
-import {ComposePixelAudit, COMPOSE_AUDIT_PROGRESS} from './ComposePixelAudit';
+import {ComposePixelAudit, COMPOSE_AUDIT_PROGRESS, TransitionPixelAudit, TRANSITION_AUDIT_PROGRESS} from './ComposePixelAudit';
 import {ArtifactImageAudit, PreviewPage, PreviewPageSelfTest} from './PreviewPage';
 import type {PreviewPageProps} from './PreviewPage';
 import {countVariants} from './fx';
@@ -99,6 +99,15 @@ export const Root: React.FC = () => {
         width={1280}
         height={720}
         defaultProps={{variantIds: ['roadmapCameraOverlay-00000'], overlaysEnabled: true}}
+      />
+      <Composition
+        id="TransitionPixelAudit"
+        component={TransitionPixelAudit}
+        durationInFrames={countVariants('transitions') * TRANSITION_AUDIT_PROGRESS.length}
+        fps={30}
+        width={1280}
+        height={720}
+        defaultProps={{variantIds: ['fade-00000']}}
       />
     </>
   );

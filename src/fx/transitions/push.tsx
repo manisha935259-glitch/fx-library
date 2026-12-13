@@ -12,6 +12,11 @@ export type PushParams = {
   blur: number;
 };
 
+export function getPushProgress(easing: string, raw: number): number {
+  // Back easings can overshoot; clamping preserves a continuous full-frame handoff.
+  return Math.min(1, Math.max(0, getMotionProgress(easing, raw)));
+}
+
 export const pushEngine: Engine<PushParams> = {
   id: 'push',
   category: 'transitions',
@@ -35,7 +40,7 @@ export const pushEngine: Engine<PushParams> = {
   },
   render: ({params, frame, durationInFrames, width, height, from, children}) => {
     const raw = durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1);
-    const eased = getMotionProgress(params.easing, raw);
+    const eased = getPushProgress(params.easing, raw);
     const remain = 1 - eased;
     let inX = 0;
     let inY = 0;

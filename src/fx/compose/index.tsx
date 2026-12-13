@@ -208,10 +208,14 @@ function makeDemoScene(demo: ComposeDemoId, seed: string): ComposeScene {
   ], importantTextAreas: [{id: 'caption', x: 60, y: 480, width: 840, height: 180}]};
 }
 
+export function getComposeDemoTransitionVariant(seed: string | number): Variant {
+  return selectVariant({category: 'transitions', seed: `${String(seed)}:transition`});
+}
+
 function renderDemoTransition(frame: number, seed: string, overlaysEnabled = true): React.ReactNode {
   const from = makeDemoScene('roadmapCameraOverlay', `${seed}:from`);
   const to = makeDemoScene('photoMaskCaption', `${seed}:to`);
-  const transition: ComposeTransition = {from, to, variant: {category: 'transitions', seed: `${seed}:transition`}, startFrame: 0, durationInFrames: 241};
+  const transition: ComposeTransition = {from, to, variant: {variantId: getComposeDemoTransitionVariant(seed).id}, startFrame: 0, durationInFrames: 241};
   return renderComposeTransition(transition, frame, overlaysEnabled);
 }
 

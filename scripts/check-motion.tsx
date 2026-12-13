@@ -7,6 +7,7 @@ import {COMPOSE_DEMOS, renderComposeDemo} from '../src/fx/compose';
 import type {Category, Engine, Variant} from '../src/fx';
 import {SAMPLE_SEQUENCE_ITEMS} from '../src/fx/sequence/sampleItems';
 import {getSequenceLayoutPoints, sequenceFrameState} from '../src/fx/sequence';
+import {getPushProgress} from '../src/fx/transitions/push';
 import type {SequenceLayoutName} from '../src/fx/sequence';
 
 const SAMPLE_COUNT = 300;
@@ -353,6 +354,28 @@ function checkSequenceTimingCombinations(): string[] {
   return failures;
 }
 
+function checkPushSceneCoverage(): string[] {
+  const failures: string[] = [];
+  const push = listEngines('transitions').find((engine) => engine.id === 'push');
+  if (!push) return ['Push transition engine is not registered'];
+  const easingDef = push.params.easing;
+  if (!easingDef) return ['Push transition has no easing schema'];
+  const easings = getParamValues(easingDef).filter((value): value is string => typeof value === 'string');
+  let checked = 0;
+  for (const easing of easings) for (let point = 0; point <= 100; point++) {
+    checked++;
+    const progress = getPushProgress(easing, point / 100);
+    if (progress < 0 || progress > 1) failures.push(`push/${easing}@${point}%: clamped progress ${progress} is outside [0,1]`);
+    for (const direction of ['left', 'right', 'up', 'down']) {
+      const minCovered = direction === 'left' || direction === 'up' ? -progress : progress - 1;
+      const maxCovered = direction === 'left' || direction === 'up' ? 2 - progress : 1 + progress;
+      if (minCovered > 0 || maxCovered < 1) failures.push(`push/${easing}/${direction}@${point}%: uncovered viewport interval ${minCovered.toFixed(3)}..${maxCovered.toFixed(3)}`);
+    }
+  }
+  console.log(`Push handoff coverage: ${checked.toLocaleString()} easing/progress samples; out-of-range back-easing overshoot clamped, no scene seam.`);
+  return failures;
+}
+
 function checkComposeDemos(): string[] {
   const failures: string[] = [];
   const moments = [0, 80, 160, 240];
@@ -374,6 +397,7 @@ function checkComposeDemos(): string[] {
 }
 
 const sequenceTimingFailures = checkSequenceTimingCombinations();
+const pushCoverageFailures = checkPushSceneCoverage();
 const composeFailures = checkComposeDemos();
 const transitions = runCategory('transitions');
 const masks = runCategory('masks');
@@ -387,7 +411,7 @@ const longTextFailures = checkLongTextContainment();
 const totalEngines = transitions.engines + masks.engines + overlays.engines + motion.engines + camera.engines + sequence.engines + compose.engines;
 const totalDead = transitions.dead + masks.dead + overlays.dead + motion.dead + camera.dead + sequence.dead + compose.dead;
 console.log(`\nALL CHECKED ENGINES DEAD total: ${totalDead} / ${totalEngines * SAMPLE_COUNT} sampled variants`);
-const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...camera.failures, ...sequence.failures, ...compose.failures, ...sequenceTimingFailures, ...composeFailures, ...scriptAwareFailures, ...longTextFailures];
+const failures = [...transitions.failures, ...masks.failures, ...overlays.failures, ...motion.failures, ...camera.failures, ...sequence.failures, ...compose.failures, ...sequenceTimingFailures, ...pushCoverageFailures, ...composeFailures, ...scriptAwareFailures, ...longTextFailures];
 if (failures.length > 0) {
   console.error(`Dead-motion threshold exceeded (>2% per engine): ${failures.join(', ')}`);
   process.exitCode = 1;

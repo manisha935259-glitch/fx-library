@@ -14,8 +14,8 @@ import {ENGLISH_TEXT_SAMPLE, HINDI_TEXT_SAMPLE, compareHindiToMissingGlyph} from
 import {CAMERA_AUDIT_PROGRESS_FRAMES} from '../src/CameraPixelAudit';
 import {SEQUENCE_AUDIT_PROGRESS_FRAMES, SEQUENCE_LEGACY_DIAGNOSTIC_FRAMES, SEQUENCE_PIXEL_RENDER_FRAMES} from '../src/SequencePixelAudit';
 import {SAMPLE_SEQUENCE_ITEMS} from '../src/fx/sequence/sampleItems';
-import {COMPOSE_AUDIT_PROGRESS} from '../src/ComposePixelAudit';
-import {COMPOSE_DEMOS, getComposeDemoTextArea} from '../src/fx/compose';
+import {COMPOSE_AUDIT_PROGRESS, TRANSITION_AUDIT_PROGRESS} from '../src/ComposePixelAudit';
+import {COMPOSE_DEMOS, getComposeDemoTextArea, getComposeDemoTransitionVariant} from '../src/fx/compose';
 import {inspectImagePixels} from './image-audit';
 
 const DEFAULT_CATEGORY: Category = 'transitions';
@@ -58,7 +58,7 @@ type Thumbnail = {label: string; base64: string; hash: string};
 type RenderedTile = {variant: Variant; thumbnails: Thumbnail[]; hash: string};
 type PixelStatus = 'INVISIBLE' | 'TOO STRONG' | 'OK';
 type PixelAuditRow = {engineId: string; variantId: string; visible: boolean; status: PixelStatus};
-type PixelAuditCategory = 'overlays' | 'motion' | 'camera' | 'sequence' | 'compose';
+type PixelAuditCategory = 'overlays' | 'motion' | 'camera' | 'sequence' | 'compose' | 'transitions';
 
 function readArguments(args: string[]): {category: Category; count: number; seed: string; auditPerEngine: number; mode: PreviewMode; engineName?: string; clipsPerEngine: number; limit: number} {
   const values = new Map<string, string>();
@@ -289,15 +289,47 @@ async function renderPhonePages(
   console.log(`Phone-readable PNG pages and index: ${directory}`);
 }
 
+async function auditComposeClipContinuity(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  sample: EngineSample,
+): Promise<{engineId: string; variantId: string; uniformFrames: number[]; maxAdjacentDifference: number}> {
+  const inputProps = {category: 'compose' as const, variantId: sample.variant.id, showOverlay: true};
+  const composition = await selectComposition({serveUrl, id: 'FXPreview', inputProps, puppeteerInstance: browser, logLevel: 'error'});
+  const frames = Array.from({length: PREVIEW_DURATION}, (_, frame) => frame);
+  const captures = new Map<number, Buffer>();
+  await renderFrames({
+    serveUrl, composition, inputProps, puppeteerInstance: browser, outputDir: null,
+    frames, imageFormat: 'png', scale: PIXEL_AUDIT_SCALE, concurrency: RENDER_CONCURRENCY, logLevel: 'error',
+    onFrameBuffer: (buffer, frame) => { captures.set(frame, buffer); },
+    onFrameUpdate: (rendered) => { if (rendered % 100 === 0 || rendered === frames.length) console.log(`Compose clip continuity ${sample.engine.id}: ${rendered}/${frames.length} consecutive frames.`); },
+    onStart: () => undefined,
+  });
+  const uniformFrames: number[] = [];
+  let maxAdjacentDifference = 0;
+  for (let frame = 0; frame < frames.length; frame++) {
+    const current = captures.get(frame);
+    if (!current) throw new Error(`Compose clip continuity missed ${sample.engine.id} frame ${frame}.`);
+    if (inspectImagePixels(current).blank) uniformFrames.push(frame);
+    if (frame > 0) {
+      const previous = captures.get(frame - 1);
+      if (!previous) throw new Error(`Compose clip continuity missed ${sample.engine.id} frame ${frame - 1}.`);
+      maxAdjacentDifference = Math.max(maxAdjacentDifference, meanRgbDifference(previous, current));
+    }
+  }
+  return {engineId: sample.engine.id, variantId: sample.variant.id, uniformFrames, maxAdjacentDifference};
+}
+
 async function renderEngineClips(
   serveUrl: string,
   browser: Awaited<ReturnType<typeof openBrowser>>,
   category: Category,
   samples: EngineSample[],
   blankChecks: BlankCheckResult[],
-): Promise<void> {
+): Promise<string[]> {
   const directory = resolve('out/clips');
   await mkdir(directory, {recursive: true});
+  const continuityRows: Awaited<ReturnType<typeof auditComposeClipContinuity>>[] = [];
   for (let index = 0; index < samples.length; index++) {
     const sample = samples[index];
     if (!sample) continue;
@@ -318,9 +350,25 @@ async function renderEngineClips(
     for (const thumbnail of thumbnails) {
       blankChecks.push(logBlankCheck(`${filename} thumbnail ${thumbnail.label}`, 'FXPreview', {category, variantId: sample.variant.id, frame: thumbnail.label}, thumbnail.buffer));
     }
+    if (category === 'compose') continuityRows.push(await auditComposeClipContinuity(serveUrl, browser, sample));
     console.log(`Rendered clip ${index + 1}/${samples.length}: ${filename} (640×360, 8s).`);
   }
+  if (continuityRows.length > 0) {
+    const report = [
+      '# Compose clip consecutive-frame check', '',
+      'Each selected compose clip was checked at 320×180 across all 241 frames. The same unchanged BLANK detector was applied to every frame; every consecutive pair was compared using mean RGB difference. Any uniform frame is treated as a one-frame flash and fails, including a solid-color dip.', '',
+      '| Demo engine | variant | uniform frames | max adjacent mean RGB Δ | result |',
+      '|---|---|---|---:|---|',
+      ...continuityRows.map((row) => `| ${row.engineId} | ${row.variantId} | ${row.uniformFrames.length ? row.uniformFrames.join(', ') : 'none'} | ${(row.maxAdjacentDifference * 100).toFixed(2)}% | ${row.uniformFrames.length ? 'FAIL' : 'PASS'} |`),
+      '',
+    ].join('\n');
+    const reportPath = resolve(directory, 'compose-clip-continuity.md');
+    await writeFile(reportPath, report, 'utf8');
+    console.log(report);
+    if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${report}\n`, 'utf8');
+  }
   console.log(`MP4 clips: ${directory}`);
+  return continuityRows.flatMap((row) => row.uniformFrames.length ? [`${row.engineId} ${row.variantId} uniform-frame flash at ${row.uniformFrames.join(', ')}`] : []);
 }
 
 function sha256(data: Buffer | string): string {
@@ -536,6 +584,25 @@ function containsHotPinkPixel(buffer: Buffer): boolean {
     if (red >= 235 && green <= 24 && blue >= 235) return true;
   }
   return false;
+}
+
+// Compose audits use this exact sentinel because registered transitions may legitimately use magenta.
+function containsComposeSentinelPixel(buffer: Buffer): boolean {
+  const png = PNG.sync.read(buffer);
+  for (let offset = 0; offset < png.data.length; offset += 4) {
+    if (png.data[offset] === 1 && png.data[offset + 1] === 2 && png.data[offset + 2] === 3) return true;
+  }
+  return false;
+}
+
+function matchesSolidHexColor(buffer: Buffer, color: unknown): boolean {
+  if (typeof color !== 'string' || !/^#[\da-f]{6}$/iu.test(color)) return false;
+  const expected = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16));
+  const png = PNG.sync.read(buffer);
+  for (let offset = 0; offset < png.data.length; offset += 4) {
+    if ([0, 1, 2].some((channel) => Math.abs((png.data[offset + channel] ?? 0) - (expected[channel] ?? 0)) > 2)) return false;
+  }
+  return true;
 }
 
 function median(values: number[]): number {
@@ -763,7 +830,8 @@ async function runComposeAudit(
     for (let progressIndex = 0; progressIndex < progressFrames.length; progressIndex++) sampleAtFrame.set(variantIndex * progressFrames.length + progressIndex, variantIndex);
   }
   const onImages = new Map<number, Buffer[]>();
-  const edgeGap = new Set<number>();
+  const blankProgressBySample = new Map<number, number[]>();
+  const edgeProgressBySample = new Map<number, number[]>();
   const blankFailures = new Set<number>();
   console.log(`Compose pixel audit: ${perEngine} seeded variants × ${COMPOSE_DEMOS.length} demos = ${variants.length}; 11 stills per scene plus overlay-off text contrast at 60%.`);
   await renderFrames({
@@ -774,8 +842,11 @@ async function runComposeAudit(
       const progressIndex = auditFrame % progressFrames.length;
       if (sampleIndex === undefined) throw new Error(`Missing compose sample for audit frame ${auditFrame}.`);
       const image = inspectImagePixels(buffer);
-      if (image.blank) blankFailures.add(sampleIndex);
-      if (containsHotPinkPixel(buffer)) edgeGap.add(sampleIndex);
+      if (image.blank) {
+        blankFailures.add(sampleIndex);
+        blankProgressBySample.set(sampleIndex, [...(blankProgressBySample.get(sampleIndex) ?? []), progressFrames[progressIndex] ?? 0]);
+      }
+      if (containsComposeSentinelPixel(buffer)) edgeProgressBySample.set(sampleIndex, [...(edgeProgressBySample.get(sampleIndex) ?? []), progressFrames[progressIndex] ?? 0]);
       const images = onImages.get(sampleIndex) ?? [];
       images[progressIndex] = buffer;
       onImages.set(sampleIndex, images);
@@ -795,7 +866,10 @@ async function runComposeAudit(
       const sampleIndex = sampleAtFrame.get(auditFrame);
       if (sampleIndex === undefined) throw new Error(`Missing overlay-off compose sample at ${auditFrame}.`);
       offImages.set(sampleIndex, buffer);
-      if (inspectImagePixels(buffer).blank) blankFailures.add(sampleIndex);
+      if (inspectImagePixels(buffer).blank) {
+        blankFailures.add(sampleIndex);
+        if (!(blankProgressBySample.get(sampleIndex) ?? []).includes(60)) blankProgressBySample.set(sampleIndex, [...(blankProgressBySample.get(sampleIndex) ?? []), 60]);
+      }
     },
     onFrameUpdate: () => undefined,
     onStart: () => undefined,
@@ -807,6 +881,13 @@ async function runComposeAudit(
     let maxPair = 0;
     for (let first = 0; first < images.length; first++) for (let second = first + 1; second < images.length; second++) maxPair = Math.max(maxPair, meanRgbDifference(images[first]!, images[second]!));
     const demoId = sample.variant.engineId as (typeof COMPOSE_DEMOS)[number]['id'];
+    const transitionVariant = demoId === 'sceneTransition' ? getComposeDemoTransitionVariant(Number(sample.variant.params.seed ?? 1)) : undefined;
+    const blankProgress = blankProgressBySample.get(sampleIndex) ?? [];
+    const edgeProgress = edgeProgressBySample.get(sampleIndex) ?? [];
+    const intentionalSolidProgress: number[] = transitionVariant
+      ? blankProgress.filter((progress) => progress > 0 && progress < 100 && matchesSolidHexColor(images[(progressFrames as readonly number[]).indexOf(progress)]!, transitionVariant.params.color))
+      : [];
+    const realBlankProgress = blankProgress.filter((progress) => !intentionalSolidProgress.includes(progress));
     const textArea = getComposeDemoTextArea(demoId);
     const onAt60 = images[6]!;
     const offAt60 = offImages.get(sampleIndex);
@@ -814,7 +895,7 @@ async function runComposeAudit(
     const onContrast = regionLuminanceContrast(onAt60, textArea, PIXEL_AUDIT_SCALE);
     const offContrast = regionLuminanceContrast(offAt60, textArea, PIXEL_AUDIT_SCALE);
     const contrastRetention = offContrast > 0.01 ? onContrast / offContrast : 1;
-    return {engineId: sample.variant.engineId, variantId: sample.variant.id, maxPair, isStatic: maxPair < CAMERA_STATIC_MEAN_DIFF_THRESHOLD, edgeGap: edgeGap.has(sampleIndex), blank: blankFailures.has(sampleIndex), contrastRetention, textReadable: contrastRetention >= 0.65};
+    return {engineId: sample.variant.engineId, variantId: sample.variant.id, transitionVariantId: transitionVariant?.id, transitionParams: transitionVariant?.params, maxPair, isStatic: maxPair < CAMERA_STATIC_MEAN_DIFF_THRESHOLD, edgeProgress, blankProgress, intentionalSolidProgress, realBlankProgress, edgeGap: edgeProgress.length > 0, blank: blankFailures.has(sampleIndex), contrastRetention, textReadable: contrastRetention >= 0.65};
   });
   const failures: string[] = [];
   const summaries = COMPOSE_DEMOS.map((demo) => {
@@ -823,35 +904,130 @@ async function runComposeAudit(
     const staticCount = engineRows.filter((row) => row.isStatic).length;
     const edgeCount = engineRows.filter((row) => row.edgeGap).length;
     const blankCount = engineRows.filter((row) => row.blank).length;
+    const realBlankCount = engineRows.filter((row) => row.realBlankProgress.length > 0 || row.intentionalSolidProgress.length > 2 || row.intentionalSolidProgress.some((point: number) => point === 0 || point === 100)).length;
+    const intentionalSolidCount = engineRows.filter((row) => row.intentionalSolidProgress.length > 0).length;
     const unreadableCount = engineRows.filter((row) => !row.textReadable).length;
     const motionValues = engineRows.map((row) => row.maxPair);
     if (tested && staticCount / tested > 0.1) failures.push(`${demo.id} ${staticCount}/${tested} STATIC`);
-    if (tested && edgeCount / tested > 0.02) failures.push(`${demo.id} ${edgeCount}/${tested} EDGE-GAP`);
-    if (blankCount > 0) failures.push(`${demo.id} ${blankCount}/${tested} BLANK`);
+    if (edgeCount > 0) failures.push(`${demo.id} ${edgeCount}/${tested} EDGE-GAP`);
+    if (realBlankCount > 0) failures.push(`${demo.id} ${realBlankCount}/${tested} real/invalid BLANK`);
     if (unreadableCount > 0) failures.push(`${demo.id} ${unreadableCount}/${tested} text contrast`);
-    return {engineId: demo.id, tested, staticCount, edgeCount, blankCount, unreadableCount, min: Math.min(...motionValues), median: median(motionValues), max: Math.max(...motionValues), minTextRetention: Math.min(...engineRows.map((row) => row.contrastRetention))};
+    return {engineId: demo.id, tested, staticCount, edgeCount, blankCount, realBlankCount, intentionalSolidCount, unreadableCount, min: Math.min(...motionValues), median: median(motionValues), max: Math.max(...motionValues), minTextRetention: Math.min(...engineRows.map((row) => row.contrastRetention))};
   });
   const motionScores = new Map(summaries.map((row) => [row.engineId, `max-pair motion ${(row.median * 100).toFixed(2)}% median · STATIC ${row.staticCount}/${row.tested} · EDGE-GAP ${row.edgeCount}/${row.tested}`]));
   const table = [
-    '| Demo engine | n | STATIC | EDGE-GAP | BLANK | Text contrast failures | OK | Motion min | median | max | Minimum text contrast retained |',
-    '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
-    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeCount} | ${row.blankCount} | ${row.unreadableCount} | ${row.tested - row.staticCount - row.edgeCount - row.blankCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% | ${(row.minTextRetention * 100).toFixed(1)}% |`),
+    '| Demo engine | n | STATIC | EDGE-GAP | BLANK total | Real/invalid BLANK | Intentional solid variants | Text contrast failures | Motion min | median | max | Minimum text contrast retained |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeCount} | ${row.blankCount} | ${row.realBlankCount} | ${row.intentionalSolidCount} | ${row.unreadableCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% | ${(row.minTextRetention * 100).toFixed(1)}% |`),
   ];
+  const diagnosticLines = rows.flatMap((row) => {
+    const detail = `demo variant=${row.variantId}; transition=${row.transitionVariantId ?? 'none'}; params=${JSON.stringify(row.transitionParams ?? variants.find((sample) => sample.variant.id === row.variantId)?.variant.params ?? {})}`;
+    const lines: string[] = [];
+    for (const progress of row.blankProgress) {
+      const isIntentional = row.intentionalSolidProgress.includes(progress);
+      const invalidIntentional = isIntentional && (row.intentionalSolidProgress.length > 2 || progress === 0 || progress === 100);
+      const status = isIntentional && !invalidIntentional
+        ? `INTENTIONAL solid-color dip (${row.transitionParams?.color}); permitted only because it is interior and occurs at ${row.intentionalSolidProgress.length}/11 sample points.`
+        : `REAL BUG: uniform frame not permitted; ${isIntentional ? 'solid-color dip exceeds the ≤2 interior-point rule or is at an endpoint' : 'neither scene fills the frame or the layer/opacity/timing order is wrong'}.`;
+      lines.push(`- BLANK at ${progress}% — ${detail}; classification: ${status}`);
+    }
+    for (const progress of row.edgeProgress) lines.push(`- EDGE-GAP at ${progress}% — ${detail}; classification: REAL BUG: audit sentinel #010203 is visible where one of the opaque scenes must cover the frame.`);
+    return lines;
+  });
+  const diagnosticReport = diagnosticLines.length ? diagnosticLines : ['- No BLANK or EDGE-GAP diagnostics.'];
   const markdown = [
     '# Compose layer pixel audit', '',
     `Compared ${perEngine} seeded variants per demo (${rows.length} total) at 320×180. Seed: ${seed}.`,
-    'STATIC is the largest whole-frame mean RGB difference among every pair of 11 sampled progress stills (0–100% by 10%), below the unchanged 1.2% threshold. EDGE-GAP checks sentinel pink on every still; the engine limit remains >10% STATIC or >2% EDGE-GAP. Every sampled still receives a BLANK check.',
+    'STATIC is the largest whole-frame mean RGB difference among every pair of 11 sampled progress stills (0–100% by 10%), below the unchanged 1.2% threshold. EDGE-GAP checks exact audit sentinel #010203 on every still; the existing STATIC/EDGE-GAP failure limits are unchanged. Every sampled still, including transition frames, receives the existing BLANK test (dominant-colour share >98% or luminance σ <0.5).',
+    'A blank is classified as an intentional dip only when every pixel matches the transition color; permitted only at interior sample points and at most 2 of 11. All other blanks, endpoints, and edge gaps fail. Each diagnostic includes IDs, parameters, progress, and root-cause classification.',
     'Text readability is checked at each demo’s declared important-text region by comparing luminance standard deviation with overlays on and off at 60%. A scene fails if it retains less than 65% of the overlay-off contrast. This threshold is an explicit initial compose-audit assumption.',
     '', '## Per-demo results', '', ...table, '',
+    '## Per-still diagnostics', '', ...diagnosticReport, '',
     '## Lowest-motion sampled variants', '',
     ...rows.filter((row) => row.isStatic).map((row) => `- ${row.variantId}: STATIC, max pair Δ ${(row.maxPair * 100).toFixed(3)}%, overlay-on text contrast retained ${(row.contrastRetention * 100).toFixed(1)}%.`),
     '',
   ].join('\n');
   console.log('\nCOMPOSE PIXEL / READABILITY AUDIT');
-  console.log('| Demo engine | n | STATIC | EDGE-GAP | BLANK | Text contrast failures | OK | Motion min | median | max |');
-  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
-  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeCount} | ${row.blankCount} | ${row.unreadableCount} | ${row.tested - row.staticCount - row.edgeCount - row.blankCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  console.log('| Demo engine | n | STATIC | EDGE-GAP | BLANK total | Real/invalid BLANK | Intentional solid variants | Text contrast failures | Motion min | median | max |');
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.edgeCount} | ${row.blankCount} | ${row.realBlankCount} | ${row.intentionalSolidCount} | ${row.unreadableCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`);
+  console.log('\nCOMPOSE BLANK / EDGE-GAP DIAGNOSTICS');
+  for (const line of diagnosticReport) console.log(line);
   return {markdown, failedEngines: failures, motionScores};
+}
+
+async function runTransitionLibraryAudit(
+  serveUrl: string,
+  browser: Awaited<ReturnType<typeof openBrowser>>,
+  seed: string,
+  perEngine: number,
+): Promise<{markdown: string; failedEngines: string[]}> {
+  const variants = collectAuditVariants('transitions', seed, perEngine);
+  if (variants.length === 0) throw new Error('No transition variants available for library audit.');
+  const variantIds = variants.map((sample) => sample.variant.id);
+  const composition = await selectComposition({serveUrl, id: 'TransitionPixelAudit', inputProps: {variantIds}, puppeteerInstance: browser, logLevel: 'error'});
+  const frames = variants.flatMap((_, sampleIndex) => TRANSITION_AUDIT_PROGRESS.map((_, progressIndex) => sampleIndex * TRANSITION_AUDIT_PROGRESS.length + progressIndex));
+  const diagnosticRows = variants.map((sample) => ({variant: sample.variant, blank: [] as number[], colorDip: [] as number[], edge: [] as number[]}));
+  console.log(`Transition-library audit: ${perEngine} seeded variants × ${listEngines('transitions').length} engines = ${variants.length}; ${TRANSITION_AUDIT_PROGRESS.length} points per variant, opaque asymmetric A/B scene pairs.`);
+  await renderFrames({
+    serveUrl, composition, inputProps: {variantIds}, puppeteerInstance: browser, outputDir: null,
+    frames, imageFormat: 'png', scale: PIXEL_AUDIT_SCALE, concurrency: RENDER_CONCURRENCY, logLevel: 'error',
+    onFrameBuffer: (buffer, auditFrame) => {
+      const sampleIndex = Math.floor(auditFrame / TRANSITION_AUDIT_PROGRESS.length);
+      const progressIndex = auditFrame % TRANSITION_AUDIT_PROGRESS.length;
+      const row = diagnosticRows[sampleIndex];
+      if (!row) throw new Error(`Missing transition audit sample for frame ${auditFrame}.`);
+      const progress = TRANSITION_AUDIT_PROGRESS[progressIndex] ?? 0;
+      if (inspectImagePixels(buffer).blank) {
+        row.blank.push(progress);
+        if (progress > 0 && progress < 100 && matchesSolidHexColor(buffer, row.variant.params.color)) row.colorDip.push(progress);
+      }
+      if (containsComposeSentinelPixel(buffer)) row.edge.push(progress);
+    },
+    onFrameUpdate: (rendered) => { if (rendered % 1000 === 0 || rendered === frames.length) console.log(`Transition-library audited ${rendered}/${frames.length} stills.`); },
+    onStart: () => undefined,
+  });
+
+  const summaries = listEngines('transitions').map((engine) => {
+    const rows = diagnosticRows.filter((row) => row.variant.engineId === engine.id);
+    const blankVariants = rows.filter((row) => row.blank.length > 0).length;
+    const intentionalVariants = rows.filter((row) => row.colorDip.length > 0).length;
+    const realBlankRows = rows.filter((row) => row.blank.some((point) => !row.colorDip.includes(point)) || row.colorDip.length > 2 || row.colorDip.some((point) => point === 0 || point === 100));
+    const edgeRows = rows.filter((row) => row.edge.length > 0);
+    return {engineId: engine.id, tested: rows.length, blankVariants, intentionalVariants, realBlankVariants: realBlankRows.length, edgeVariants: edgeRows.length};
+  });
+  const failedEngines = summaries.filter((row) => row.realBlankVariants > 0 || row.edgeVariants > 0).map((row) => `${row.engineId} BLANK ${row.realBlankVariants}/${row.tested}, EDGE-GAP ${row.edgeVariants}/${row.tested}`);
+  const diagnostics = diagnosticRows.flatMap((row) => {
+    const idDetails = `variant=${row.variant.id}; params=${JSON.stringify(row.variant.params)}`;
+    const lines: string[] = [];
+    for (const progress of row.blank) {
+      const intentional = row.colorDip.includes(progress);
+      const invalidIntentional = intentional && (row.colorDip.length > 2 || progress === 0 || progress === 100);
+      const classification = intentional && !invalidIntentional
+        ? `INTENTIONAL solid-color dip (${row.variant.params.color}); ${row.colorDip.length}/11 interior sample points, within the ≤2 limit.`
+        : `REAL BUG: neither opaque scene covers the full frame${intentional ? '; solid moment exceeds the allowance or hits an endpoint' : '; this is not a permitted transition-color dip'}.`;
+      lines.push(`- BLANK at ${progress}% — ${idDetails}; classification: ${classification}`);
+    }
+    for (const progress of row.edge) lines.push(`- EDGE-GAP at ${progress}% — ${idDetails}; classification: REAL BUG: sentinel #010203 shows that neither scene covers this part of the frame.`);
+    return lines;
+  });
+  const report = [
+    '# Transition-library scene coverage audit', '',
+    `Seed ${seed}; ${perEngine} unique sampled variants per registered transition engine; ${variants.length} sampled A/B scene pairs; 11 progress points each.`,
+    'Each source/target pair is opaque, asymmetric, and distinct. BLANK uses the unchanged existing threshold (>98% dominant colour or luminance σ <0.5). A uniform frame is intentional only if it exactly matches the variant colour, is strictly interior, and occurs at no more than 2/11 sample points. Exact sentinel #010203 at any point is an EDGE-GAP and fails.',
+    '', '## Per-engine results', '',
+    '| Transition engine | sampled | BLANK variants | intentional solid variants | real/invalid BLANK | EDGE-GAP variants | result |',
+    '|---|---:|---:|---:|---:|---:|---|',
+    ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.blankVariants} | ${row.intentionalVariants} | ${row.realBlankVariants} | ${row.edgeVariants} | ${row.realBlankVariants || row.edgeVariants ? 'FAIL' : 'PASS'} |`),
+    '', '## Per-still diagnostics', '', ...(diagnostics.length ? diagnostics : ['- No BLANK or EDGE-GAP frames.']), '',
+  ].join('\n');
+  console.log('\nTRANSITION LIBRARY COVERAGE AUDIT');
+  console.log('| Transition engine | sampled | BLANK variants | intentional solid variants | real/invalid BLANK | EDGE-GAP variants | result |');
+  console.log('|---|---:|---:|---:|---:|---:|---|');
+  for (const row of summaries) console.log(`| ${row.engineId} | ${row.tested} | ${row.blankVariants} | ${row.intentionalVariants} | ${row.realBlankVariants} | ${row.edgeVariants} | ${row.realBlankVariants || row.edgeVariants ? 'FAIL' : 'PASS'} |`);
+  console.log('\nTRANSITION-LIBRARY PER-STILL DIAGNOSTICS');
+  for (const line of diagnostics.length ? diagnostics : ['- No BLANK or EDGE-GAP frames.']) console.log(line);
+  return {markdown: report, failedEngines};
 }
 
 async function runCameraAudit(
@@ -1381,7 +1557,7 @@ async function main(): Promise<void> {
     } else if (mode === 'pages') {
       await renderPhonePages(serveUrl, browser, category, seed, engineSamples, Boolean(engineName), blankChecks);
     } else if (mode === 'clips') {
-      await renderEngineClips(serveUrl, browser, category, engineSamples, blankChecks);
+      pixelFailures.push(...await renderEngineClips(serveUrl, browser, category, engineSamples, blankChecks));
     }
 
     if (category === 'sequence') {
@@ -1396,8 +1572,9 @@ async function main(): Promise<void> {
       pixelVisibleScores = audit.motionScores;
     } else if (category === 'compose') {
       const audit = await runComposeAudit(serveUrl, browser, seed, auditPerEngine);
-      pixelReport = audit.markdown;
-      pixelFailures = audit.failedEngines;
+      const transitionAudit = await runTransitionLibraryAudit(serveUrl, browser, seed, auditPerEngine);
+      pixelReport = `${audit.markdown}\n\n${transitionAudit.markdown}`;
+      pixelFailures.push(...audit.failedEngines, ...transitionAudit.failedEngines);
       pixelVisibleScores = audit.motionScores;
     } else if (category === 'overlays' || category === 'motion') {
       const audit = await runCategoryPixelAudit(category, serveUrl, browser, seed, auditPerEngine);
@@ -1457,9 +1634,11 @@ async function main(): Promise<void> {
   if (contactDuplicateFailure) throw new Error(contactDuplicateFailure);
   console.log(`Preview complete: category=${category}; mode=${mode}; seed=${seed}; limit=${limit}; engines=${mode === 'contact' ? renderedTiles.length : engineSamples.length}.`);
   if (pixelFailures.length > 0) {
-    const failureSummary = category === 'camera' || category === 'sequence' || category === 'compose'
-      ? 'STATIC exceeds 10% or EDGE-GAP exceeds 2%, or a compose BLANK/text-contrast check failed'
-      : 'invisible rate exceeds 10%';
+    const failureSummary = category === 'compose'
+      ? 'compose STATIC exceeds 10%, any compose/transition EDGE-GAP or real/invalid BLANK was found, intentional solid dips exceeded their allowance, or text contrast failed'
+      : category === 'camera' || category === 'sequence'
+        ? 'STATIC exceeds 10% or EDGE-GAP exceeds 2%'
+        : 'invisible rate exceeds 10%';
     throw new Error(`Pixel audit failed: ${failureSummary} for ${pixelFailures.join('; ')}.`);
   }
 }
