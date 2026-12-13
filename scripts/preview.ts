@@ -96,7 +96,7 @@ function readArguments(args: string[]): {category: Category; count: number; seed
     throw new Error(`Unknown preview mode "${rawMode}". Valid: contact, pages, clips, text-test`);
   }
   if (rawMode === 'text-test' && category !== 'motion' && category !== 'camera' && category !== 'sequence' && category !== 'compose') {
-    throw new Error('The text-test mode must target --category motion, --category camera, or --category sequence.');
+    throw new Error('The text-test mode must target --category motion, --category camera, --category sequence, or --category compose.');
   }
   const engineName = values.get('engine')?.trim() || undefined;
   if (engineName && rawMode === 'contact') {
@@ -1296,7 +1296,7 @@ async function runTextTest(
     '',
   ].join('\n');
   await writeFile(resolve('out/text-test/report.md'), report, 'utf8');
-  console.log(`Motion/camera/sequence text test complete: ${images.length} PNG images; ${Math.ceil(images.length / 4)} 2×2 pages; full report: out/text-test/report.md`);
+  console.log(`Text test complete: ${images.length} PNG images; ${Math.ceil(images.length / 4)} 2×2 pages; full report: out/text-test/report.md`);
 }
 
 async function main(): Promise<void> {
