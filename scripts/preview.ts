@@ -661,7 +661,7 @@ async function runSequenceAudit(
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|',
     ...summaries.map((row) => `| ${row.engineId} | ${row.tested} | ${row.staticCount} | ${row.legacyStaticCount} | ${row.edgeGapCount} | ${row.okCount} | ${(row.min * 100).toFixed(2)}% | ${(row.median * 100).toFixed(2)}% | ${(row.max * 100).toFixed(2)}% |`),
   ];
-  const diagnosticEngines = ['spiralPath', 'filmstrip', 'verticalStrip', 'diagonalRoadmap', 'radialTimeline', 'zigzagRoadmap'];
+  const diagnosticEngines = ['spiralPath', 'filmstrip', 'verticalStrip', 'diagonalRoadmap', 'radialTimeline', 'zigzagRoadmap', 'squareCircuit'];
   const legacyDetails = diagnosticEngines.flatMap((engineId) => {
     const staticRows = rows.filter((row) => row.engineId === engineId && row.legacyStatic);
     return [

@@ -195,12 +195,12 @@ function sequenceAcceptanceProblem(variant: Variant): string | null {
   const gap = Number(variant.params.gap ?? 1.1);
   const itemSize = Number(variant.params.itemSize ?? 1);
   const direction = variant.params.direction === 'backward' ? 'backward' : 'forward';
-  const points = getSequenceLayoutPoints(variant.engineId as SequenceLayoutName, count, Math.max(400, 300 * gap));
+  const points = getSequenceLayoutPoints(variant.engineId as SequenceLayoutName, count, Math.max(500, 375 * gap));
   const squareTrack = variant.engineId === 'squareCircuit';
   const offsetArcTrack = variant.engineId === 'offsetArc';
-  const maximumActiveScale = 1.35;
-  const cardWidth = (squareTrack ? 115 : offsetArcTrack ? 160 : 210) * itemSize * maximumActiveScale;
-  const cardHeight = (squareTrack ? 100 : offsetArcTrack ? 100 : 160) * itemSize * maximumActiveScale;
+  const maximumActiveScale = 1.45;
+  const cardWidth = (squareTrack ? 135 : offsetArcTrack ? 160 : 210) * itemSize * maximumActiveScale;
+  const cardHeight = (squareTrack ? 115 : offsetArcTrack ? 100 : 160) * itemSize * maximumActiveScale;
   const closed = ['carousel3D', 'circularOrbit', 'radialTimeline', 'squareCircuit'].includes(variant.engineId);
   const neighborPairs = points.slice(0, -1).map((point, index) => [point, points[index + 1]!] as const);
   if (closed && points.length > 2) neighborPairs.push([points[points.length - 1]!, points[0]!] as never);
