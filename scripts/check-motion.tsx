@@ -197,8 +197,10 @@ function sequenceAcceptanceProblem(variant: Variant): string | null {
   const direction = variant.params.direction === 'backward' ? 'backward' : 'forward';
   const points = getSequenceLayoutPoints(variant.engineId as SequenceLayoutName, count, 250 * gap);
   const squareTrack = variant.engineId === 'squareCircuit';
-  const cardWidth = (squareTrack ? 115 : 150) * itemSize * 1.18;
-  const cardHeight = (squareTrack ? 100 : 120) * itemSize * 1.18;
+  const offsetArcTrack = variant.engineId === 'offsetArc';
+  const maximumActiveScale = 1.25;
+  const cardWidth = (squareTrack ? 115 : offsetArcTrack ? 160 : 190) * itemSize * maximumActiveScale;
+  const cardHeight = (squareTrack ? 100 : offsetArcTrack ? 100 : 145) * itemSize * maximumActiveScale;
   const closed = ['carousel3D', 'circularOrbit', 'radialTimeline', 'squareCircuit'].includes(variant.engineId);
   const neighborPairs = points.slice(0, -1).map((point, index) => [point, points[index + 1]!] as const);
   if (closed && points.length > 2) neighborPairs.push([points[points.length - 1]!, points[0]!] as never);

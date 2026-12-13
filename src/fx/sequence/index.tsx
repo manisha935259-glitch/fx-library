@@ -55,7 +55,7 @@ const SEQUENCE_PARAM_SCHEMA: Record<string, ParamDef> = {
   easing: {kind: 'choice', values: ['linear', 'easeInOutCubic', 'easeOutSine', 'easeInOutSine']},
   direction: {kind: 'choice', values: ['forward', 'backward']},
   connectorStyle: {kind: 'choice', values: ['line', 'dots', 'arrow', 'dashedRoad', 'numberedNodes']},
-  activeScale: {kind: 'choice', values: [1.08, 1.18]},
+  activeScale: {kind: 'choice', values: [1.08, 1.25]},
   inactiveDim: {kind: 'choice', values: [0.3, 0.55]},
   inactiveBlur: {kind: 'choice', values: [0, 2]},
   itemSize: {kind: 'choice', values: [0.85, 1]},
@@ -115,7 +115,8 @@ export function getSequenceLayoutPoints(layout: SequenceLayoutName, count: numbe
       }
       case 'carousel3D': {
         const angle = (index / n) * Math.PI * 2 - Math.PI / 2;
-        return {x: Math.cos(angle) * ringRadius, y: Math.sin(angle) * ringRadius, z: Math.sin(angle) * safeStep * 0.55};
+        const carouselRadius = ringRadius * 1.3;
+        return {x: Math.cos(angle) * carouselRadius, y: Math.sin(angle) * carouselRadius, z: Math.sin(angle) * safeStep * 0.55};
       }
       case 'tunnelTrack':
         return {x: index * safeStep, y: Math.sin(index * 0.34) * safeStep * 0.1, z: Math.sin(t * Math.PI) * safeStep * 0.9};
@@ -123,7 +124,8 @@ export function getSequenceLayoutPoints(layout: SequenceLayoutName, count: numbe
         return {x: index * safeStep, y: (index % 2 === 0 ? -1 : 1) * safeStep * 0.24, z: index * 2};
       case 'circularOrbit': {
         const angle = (index / n) * Math.PI * 2 - Math.PI / 2;
-        return {x: Math.cos(angle) * ringRadius, y: Math.sin(angle) * ringRadius, z: 0};
+        const orbitRadius = ringRadius * 1.3;
+        return {x: Math.cos(angle) * orbitRadius, y: Math.sin(angle) * orbitRadius, z: 0};
       }
       case 'radialTimeline': {
         const angle = (index / n) * Math.PI * 2 - Math.PI / 2;
@@ -326,8 +328,10 @@ function SequenceTrack({
   const cameraZ = leftPoint.z + (rightPoint.z - leftPoint.z) * fraction;
   const cameraLeft = width / 2 - cameraX;
   const cameraTop = height / 2 - cameraY;
-  const cardWidth = (spec.layout === 'squareCircuit' ? 115 : 150) * params.itemSize;
-  const cardHeight = (spec.layout === 'squareCircuit' ? 100 : 120) * params.itemSize;
+  const compactTrack = spec.layout === 'squareCircuit';
+  const offsetArcTrack = spec.layout === 'offsetArc';
+  const cardWidth = (compactTrack ? 115 : offsetArcTrack ? 160 : 190) * params.itemSize;
+  const cardHeight = (compactTrack ? 100 : offsetArcTrack ? 100 : 145) * params.itemSize;
   const activeItem = displayItems[state.activeIndex];
   const tilt = params.tilt ?? 0;
   const perspective = params.perspective ?? 1200;
